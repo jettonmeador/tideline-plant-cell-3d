@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Inside a plant cell · Tideline Learning Studio</title>
+  <meta name="description" content="An interactive 3D model of a plant cell for grade 7 life science: 10 numbered parts, a guided tour, a find-it challenge, and a comparison with animal cells.">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="favicon.ico" sizes="any">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="components.css">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body class="tl-base">
+  <svg width="0" height="0" class="icon-sprite" aria-hidden="true" focusable="false">
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M4 12.5l5 5L20 6.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-left" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-right" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.6-5.9M4 4v4.5h4.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 11v6M12 7.5v.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  </svg>
+
+  <a class="tl-skip" href="#parts-title">Skip to the parts list</a>
+
+  <header class="tl-nav">
+    <div class="tl-nav__inner app-nav">
+      <a class="tl-nav__brand" href="./"><img src="assets/logo/tideline-wordmark.svg" alt="Tideline Learning Studio" width="168" height="36"></a>
+      <p class="app-nav__course">Grade 7 life science</p>
+    </div>
+  </header>
+
+  <main id="main" class="app">
+    <div class="app__head">
+      <div class="app__intro">
+        <p class="tl-overline">Interactive model</p>
+        <h1 class="tl-h2 app__title">Inside a <em>plant</em> cell</h1>
+        <p class="app__lede">Turn the cell, then pick a part to see what it does.</p>
+      </div>
+
+      <div class="app__controls">
+        <div class="modes" role="group" aria-label="Choose an activity">
+          <button type="button" class="tl-btn tl-btn--sm modes__btn" data-mode="explore" aria-pressed="true">Explore</button>
+          <button type="button" class="tl-btn tl-btn--sm modes__btn" data-mode="tour" aria-pressed="false">Take the tour</button>
+          <button type="button" class="tl-btn tl-btn--sm modes__btn" data-mode="challenge" aria-pressed="false">Find-it challenge</button>
+        </div>
+        <fieldset class="toggles">
+          <legend class="tl-visually-hidden">View options</legend>
+          <label class="tl-check toggles__item"><input type="checkbox" id="toggle-compare"> Compare with an animal cell</label>
+          <label class="tl-check toggles__item"><input type="checkbox" id="toggle-lowpower" aria-describedby="lowpower-hint"> Low power mode</label>
+          <label class="tl-check toggles__item"><input type="checkbox" id="toggle-flat"> Flat diagram</label>
+          <p id="lowpower-hint" class="tl-visually-hidden">Stops the gentle motion and draws the model at a lower resolution, for slower computers.</p>
+        </fieldset>
+      </div>
+    </div>
+
+    <div class="app__layout">
+      <section class="parts" aria-labelledby="parts-title">
+        <h2 id="parts-title" class="parts__title" tabindex="-1">Parts of the cell</h2>
+        <ol class="parts__list" role="list" id="parts-list"></ol>
+        <p class="parts__key"><span class="parts__tag">Plants only</span> marks a part animal cells don't have.</p>
+      </section>
+
+      <div class="stage-wrap">
+        <div id="notice" class="stage-notice" hidden></div>
+        <div class="stage" id="stage">
+          <p class="stage__hint" id="stage-hint">Drag to turn. Scroll or pinch to zoom.</p>
+          <div class="stage__tools" id="stage-tools">
+            <button type="button" class="stage__tool" data-tool="zoom-in" aria-label="Zoom in"><svg aria-hidden="true"><use href="#i-plus"/></svg></button>
+            <button type="button" class="stage__tool" data-tool="zoom-out" aria-label="Zoom out"><svg aria-hidden="true"><use href="#i-minus"/></svg></button>
+            <button type="button" class="stage__tool" data-tool="reset" aria-label="Reset the view"><svg aria-hidden="true"><use href="#i-reset"/></svg></button>
+          </div>
+        </div>
+        <p id="compare-note" class="compare-note" hidden>
+          <svg aria-hidden="true"><use href="#i-info"/></svg>
+          <span>Animal cells don't have a cell wall, chloroplasts, or a large central vacuole, so those parts are faded out. Everything still showing, animal cells have too.</span>
+        </p>
+      </div>
+
+      <section class="panel" id="panel" aria-labelledby="panel-title"></section>
+    </div>
+
+    <details class="sources">
+      <summary>Sources and notes for teachers</summary>
+      <div class="sources__body">
+        <p>The science on this page was checked against these open textbooks:</p>
+        <ul id="sources-list"></ul>
+        <p>This is a model, not a photo. Real plant cells vary in shape, and their parts are not to scale: a real cell has many more ribosomes, mitochondria, and chloroplasts than shown here. The cell is cut open at the front so you can see inside.</p>
+      </div>
+    </details>
+  </main>
+
+  <footer class="app-footer">
+    <p>Made by Tideline Learning Studio. 3D model built with three.js.</p>
+  </footer>
+
+  <div id="status" class="tl-visually-hidden" role="status" aria-live="polite"></div>
+  <noscript><p class="app-noscript">This model needs JavaScript to run. Try another browser, or ask your teacher for help.</p></noscript>
+
+  <script src="dist/app.js"></script>
+</body>
+</html>
