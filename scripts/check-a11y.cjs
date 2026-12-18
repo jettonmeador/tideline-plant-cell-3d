@@ -20,6 +20,7 @@ const PAGES = [
   "index.html",          // 3D model (falls back to the 2D diagram if the browser has no WebGL)
   "index.html?view=2d",  // the 2D diagram fallback
   "worksheet.html",      // printable worksheet
+  "teacher-guide.html",  // one-page teacher guide
 ];
 const WIDTHS = [1280, 390];
 

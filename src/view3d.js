@@ -71,16 +71,22 @@ export function createView3D(stage, { onHover, onPick, onSlow, onFrame }) {
   }
 
   // ---------- Shapes -------------------------------------------------------
+  // Straight sides are split into short steps so the animal-cell morph can
+  // bend them into an oval (a morph only moves the points that exist).
   function roundedRect(w, h, r, path = new THREE.Shape()) {
     const x = -w / 2, y = -h / 2;
+    const line = (x1, y1, x2, y2) => {
+      const n = Math.max(1, Math.round(Math.hypot(x2 - x1, y2 - y1) / 0.2));
+      for (let k = 1; k <= n; k++) path.lineTo(x1 + ((x2 - x1) * k) / n, y1 + ((y2 - y1) * k) / n);
+    };
     path.moveTo(x + r, y);
-    path.lineTo(x + w - r, y);
+    line(x + r, y, x + w - r, y);
     path.quadraticCurveTo(x + w, y, x + w, y + r);
-    path.lineTo(x + w, y + h - r);
+    line(x + w, y + r, x + w, y + h - r);
     path.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-    path.lineTo(x + r, y + h);
+    line(x + w - r, y + h, x + r, y + h);
     path.quadraticCurveTo(x, y + h, x, y + h - r);
-    path.lineTo(x, y + r);
+    line(x, y + h - r, x, y + r);
     path.quadraticCurveTo(x, y, x + r, y);
     return path;
   }
@@ -157,18 +163,26 @@ export function createView3D(stage, { onHover, onPick, onSlow, onFrame }) {
   cell.add(cytoMesh);
 
   // "Compare with an animal cell" eases the membrane and cytoplasm from the
-  // plant's box into a rounder shape. Each shape gets one morph target: its
-  // outline pushed onto the rounder curve (see morphXY in layout.js).
-  const morphMeshes = [memRing, memPlate, lining, cytoMesh];
-  for (const m of morphMeshes) {
-    const pos = m.geometry.attributes.position;
-    const target = new Float32Array(pos.array.length);
-    for (let i = 0; i < pos.count; i++) {
-      const [x, y] = L.morphXY(pos.getX(i), pos.getY(i), 1);
-      target[i * 3] = x; target[i * 3 + 1] = y; target[i * 3 + 2] = pos.getZ(i);
+  // plant's box into an oval. Their outlines are rebuilt from morphed points
+  // (see morphXY in layout.js) while the shape changes; bending the plant
+  // geometry instead would fold its long, thin cut-face triangles.
+  const outline = (w, h, r, m, path) => {
+    const pts = roundedRect(w, h, r).getPoints(12).map((p) => { const [x, y] = L.morphXY(p.x, p.y, m); return new THREE.Vector2(x, y); });
+    return path ? new THREE.Path(pts) : new THREE.Shape(pts);
+  };
+  const ir = Math.max(mr - L.MEMBRANE, 0.1);
+  const SHAPES = [
+    [memRing, (m) => { const s = outline(mw, mh, mr, m); s.holes.push(outline(L.INNER_W, L.INNER_H, ir, m, true)); return extrude(s, L.DEPTH, -L.DEPTH); }],
+    [memPlate, (m) => extrude(outline(mw, mh, mr, m), L.MEMBRANE, -L.DEPTH)],
+    [lining, (m) => extrude(outline(L.INNER_W + 0.02, L.INNER_H + 0.02, ir, m), cytoDepth + 0.01, -cytoDepth - 0.01)],
+    [cytoMesh, (m) => extrude(outline(L.INNER_W, L.INNER_H, ir, m), cytoDepth, -cytoDepth)],
+  ];
+  function reshapeCell(m) {
+    for (const [meshObj, make] of SHAPES) {
+      const old = meshObj.geometry;
+      meshObj.geometry = make(m);
+      old.dispose();
     }
-    m.geometry.morphAttributes.position = [new THREE.BufferAttribute(target, 3)];
-    m.updateMorphTargets();
   }
 
   // Parts that drift gently when motion is allowed.
@@ -529,7 +543,7 @@ export function createView3D(stage, { onHover, onPick, onSlow, onFrame }) {
   let lastPick = null;
   let labeler = (id) => PART_BY_ID[id].number + ". " + PART_BY_ID[id].name;
 
-  let hoverId = null, selectedId = null, compare = false, motion = true, active = true;
+  let dimOthers = true, hoverId = null, selectedId = null, compare = false, motion = true, active = true;
   let pointer = null, down = null;
   canvas.addEventListener("pointermove", (e) => {
     pointer = { x: e.clientX, y: e.clientY, type: e.pointerType };
@@ -623,7 +637,7 @@ export function createView3D(stage, { onHover, onPick, onSlow, onFrame }) {
     for (const p of PARTS) {
       const r = reg[p.id];
       r.t.hover = hoverId === p.id || selectedId === p.id ? 1 : 0;
-      r.t.dim = selectedId && selectedId !== p.id && !["cytoplasm"].includes(p.id) ? 1 : 0;
+      r.t.dim = dimOthers && selectedId && selectedId !== p.id && !["cytoplasm"].includes(p.id) ? 1 : 0;
       if (selectedId && selectedId !== "cytoplasm" && p.id === "cytoplasm") r.t.dim = 0.4;
       r.t.fade = compare && !p.animal ? 1 : 0;
       pins[p.id].el.classList.toggle("is-hover", hoverId === p.id);
@@ -638,10 +652,10 @@ export function createView3D(stage, { onHover, onPick, onSlow, onFrame }) {
   // idle drift. In low power mode the idle drift stops, so a still model
   // costs nothing.
   let raf = 0, last = performance.now(), idleUntil = 0, driftDirty = false;
-  let morph = 0, morphTarget = 0;
+  let morph = 0, morphTarget = 0, lastShape = 0;
   function applyMorph() {
     const m = ease(morph);
-    for (const mesh of morphMeshes) mesh.morphTargetInfluences[0] = m;
+    if (m !== lastShape) { reshapeCell(m); lastShape = m; }
     placeRibosomes(m);
     for (const p of PARTS) {
       const h = pins[p.id].home;
@@ -754,8 +768,11 @@ export function createView3D(stage, { onHover, onPick, onSlow, onFrame }) {
   return {
     kind: "3d",
     setHover(id) { hoverId = id; setTargets(); },
-    setSelected(id, { focus = true } = {}) {
+    // dim: fade the other parts back (off in the challenge, where learners
+    // need every part's real color to follow the hints)
+    setSelected(id, { focus = true, dim = true } = {}) {
       selectedId = id;
+      dimOthers = dim;
       setTargets();
       const picked = lastPick && lastPick.id === id ? lastPick : null;
       lastPick = null;

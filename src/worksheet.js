@@ -45,3 +45,10 @@ $("#key-protein").textContent = "Nucleus, ribosome, endoplasmic reticulum (ER), 
   `(The "Follow a protein" tour shows all ${PROTEIN_TOUR.length} steps.)`;
 
 $("#ws-print").addEventListener("click", () => window.print());
+
+// The answer key stays hidden (on screen and in print) unless a teacher asks for it.
+const keyToggle = $("#ws-show-key");
+const keySection = $("#ws-key-section");
+const showKey = (on) => { keySection.hidden = !on; keyToggle.checked = on; };
+keyToggle.addEventListener("change", () => showKey(keyToggle.checked));
+showKey(/[?&]key=1\b/.test(location.search));

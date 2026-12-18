@@ -191,7 +191,7 @@ export function createView2D(stage, { onHover, onPick, onFrame }) {
   svg.addEventListener("pointerleave", () => { hoverId = null; onHover(null); });
   svg.addEventListener("click", (e) => { const id = partFrom(e); if (id) onPick(id, "model"); });
 
-  let state = { hover: null, selected: null, compare: false };
+  let state = { hover: null, selected: null, compare: false, dim: true };
   const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
   function stepMorph(now) {
     morphRaf = 0;
@@ -206,7 +206,7 @@ export function createView2D(stage, { onHover, onPick, onFrame }) {
   function paint() {
     for (const p of PARTS) {
       const faded = state.compare && !p.animal;
-      const dim = state.selected && state.selected !== p.id && p.id !== "cytoplasm";
+      const dim = state.dim && state.selected && state.selected !== p.id && p.id !== "cytoplasm";
       for (const node of [groups[p.id], pinEls[p.id]]) {
         node.classList.toggle("is-hover", state.hover === p.id || state.selected === p.id);
         node.classList.toggle("is-dim", !!dim && !faded);
@@ -220,7 +220,7 @@ export function createView2D(stage, { onHover, onPick, onFrame }) {
   return {
     kind: "2d",
     setHover(id) { state.hover = id; paint(); },
-    setSelected(id) { state.selected = id; paint(); },
+    setSelected(id, { dim = true } = {}) { state.selected = id; state.dim = dim; paint(); },
     setCompare(on) {
       state.compare = on; paint();
       morphTarget = on ? 1 : 0;

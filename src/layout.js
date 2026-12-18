@@ -47,11 +47,12 @@ export const MITOCHONDRIA = [
 export const MITO_SIZE = { r: 0.2, length: 0.5 };
 
 // Rough ER: curved sheets wrapped around the right and lower side of the
-// nucleus. Each arc is centered on the nucleus.
+// nucleus. Each arc is centered on the nucleus; the inner one sits close to
+// it, because the ER is joined to the nuclear envelope.
 export const ER_ARCS = [
-  { r: 1.32, start: -2.2, end: 0.35, z: -0.45 },
-  { r: 1.55, start: -2.05, end: 0.2, z: -0.5 },
-  { r: 1.78, start: -1.9, end: 0.05, z: -0.55 },
+  { r: 1.2, start: -2.2, end: 0.35, z: -0.45 },
+  { r: 1.42, start: -2.05, end: 0.2, z: -0.5 },
+  { r: 1.64, start: -1.9, end: 0.05, z: -0.55 },
 ];
 // Smooth ER: a few tubes further out, no ribosomes.
 export const SMOOTH_ER = [
@@ -102,17 +103,29 @@ export function insideVacuole3D(x, y, z, pad = 0.1) {
 }
 
 // ---------- Animal cell shape ---------------------------------------------------
-// "Compare with an animal cell" eases the boxy outline into a rounder one. Each
-// point is pulled toward the center by how much a rounder superellipse sits
-// inside the rounded box in that direction: no change at the middle of each
-// side, most at the corners. m = 0 is the plant box, m = 1 the rounder cell.
-const ROUND_A = W / 2, ROUND_B = H / 2;
-const rAt = (c, s, n) => 1 / Math.pow(Math.abs(c / ROUND_A) ** n + Math.abs(s / ROUND_B) ** n, 1 / n);
+// "Compare with an animal cell" eases the boxy outline into an oval. Each
+// point is pulled toward the center by the ratio of the oval to the rounded
+// box in its direction: no change at the middle of each side, most at the
+// corners. m = 0 is the plant box, m = 1 the rounder animal cell.
+// The reference outline is the inside of the membrane, so that outline lands
+// exactly on an oval; everything else moves in proportion.
+const RA = INNER_W / 2, RB = INNER_H / 2, RR = RADIUS - WALL - MEMBRANE;
+function rRoundedRect(c, s) {
+  const ac = Math.abs(c), as = Math.abs(s);
+  const t = Math.min(ac > 1e-9 ? RA / ac : Infinity, as > 1e-9 ? RB / as : Infinity);
+  const x = t * ac, y = t * as;
+  if (RR <= 0 || x <= RA - RR || y <= RB - RR) return t;
+  // in a rounded corner: meet the corner circle centered (RA - RR, RB - RR)
+  const cx = RA - RR, cy = RB - RR;
+  const b = ac * cx + as * cy, q = cx * cx + cy * cy - RR * RR;
+  return b + Math.sqrt(Math.max(0, b * b - q));
+}
+const rOval = (c, s) => 1 / Math.sqrt((c / RA) ** 2 + (s / RB) ** 2);
 export function roundFactor(x, y) {
   const len = Math.hypot(x, y);
   if (len < 1e-6) return 1;
   const c = x / len, s = y / len;
-  return rAt(c, s, 2.3) / rAt(c, s, 9);
+  return rOval(c, s) / rRoundedRect(c, s);
 }
 export function morphXY(x, y, m) {
   if (!m) return [x, y];

@@ -29,6 +29,12 @@ async function settle(page, ms = 1800) { await page.waitForTimeout(ms); }
     if (only && !size.name.startsWith(only)) continue;
     const { name, ...opts } = size;
     const ctx = await browser.newContext({ ...opts, reducedMotion: "no-preference" });
+    // Headless Chromium has no voices: a stand-in lets the Listen state show.
+    await ctx.addInitScript(() => {
+      const fake = { speak(u) { this.u = u; }, cancel() { const u = this.u; this.u = null; u?.onerror?.({ error: "canceled" }); } };
+      Object.defineProperty(window, "speechSynthesis", { value: fake, configurable: true });
+      Object.defineProperty(window, "SpeechSynthesisUtterance", { value: function (t) { this.text = t; }, configurable: true, writable: true });
+    });
     const page = await ctx.newPage();
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
@@ -37,6 +43,9 @@ async function settle(page, ms = 1800) { await page.waitForTimeout(ms); }
     await page.waitForSelector(".stage:not(.is-loading) canvas");
     await page.evaluate(() => document.fonts.ready);
     await settle(page, 2500);
+    // Software WebGL is slow, so the model turns on Low power mode and says so.
+    // Close that note for clean pictures (a real Chromebook rarely shows it).
+    await page.click(".stage-notice__close").catch(() => {});
     const shot = async (state, full = false) => page.screenshot({ path: path.join(OUT, `${name}-${state}.png`), fullPage: full });
 
     await shot("1-overview");
@@ -48,6 +57,7 @@ async function settle(page, ms = 1800) { await page.waitForTimeout(ms); }
     await settle(page);
     if (name !== "phone") await page.evaluate(() => window.scrollTo(0, 0));
     await shot("2-nucleus");
+    if (name !== "phone") { await page.click('[data-act="listen"]'); await shot("2-nucleus-listen"); await page.click('[data-act="listen"]'); }
     if (name === "phone") { await page.click('[data-act="sheet-toggle"]'); await settle(page, 400); await shot("2-nucleus-sheet-more"); await page.click('[data-act="sheet-close"]'); }
     else await page.click('[data-act="clear"]');
 
@@ -87,17 +97,27 @@ async function settle(page, ms = 1800) { await page.waitForTimeout(ms); }
     await page.click('.quiz button[type="submit"]');
     await settle(page);
     await shot("8-challenge-correct");
+    await page.click('[data-act="quiz-next"]');
+    for (const a of ["nucleus", "mitochondria", "wall", "vacuole", "golgi"]) {
+      await page.check(`input[value="${a}"]`);
+      await page.click('.quiz button[type="submit"]');
+      await page.click('[data-act="quiz-next"]');
+    }
+    await page.fill("#results-name", "Sam Rivera");
+    await page.evaluate(() => document.querySelector(".results").scrollIntoView({ block: "center" }));
+    await settle(page, 600);
+    await shot("9-results");
 
     await page.click('[data-mode="explore"]');
     await page.check("#toggle-flat");
     await settle(page, 600);
     await page.evaluate(() => document.querySelector("#stage").scrollIntoView());
-    await shot("9-flat-diagram");
+    await shot("10-flat-diagram");
 
     const ws = await ctx.newPage();
     await ws.goto("file://" + path.join(ROOT, "worksheet.html"), { waitUntil: "networkidle" });
     await ws.evaluate(() => document.fonts.ready);
-    await ws.screenshot({ path: path.join(OUT, `${name}-10-worksheet.png`), fullPage: true });
+    await ws.screenshot({ path: path.join(OUT, `${name}-11-worksheet.png`), fullPage: true });
     if (name === "desktop") {
       await ws.emulateMedia({ media: "print" });
       await ws.pdf({ path: path.join(OUT, "worksheet-print.pdf"), format: "Letter", printBackground: true });

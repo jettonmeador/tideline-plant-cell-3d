@@ -36,6 +36,17 @@ async function axe(page, label) {
   for (const width of [1366, 320]) {
     for (const flat of [false, true]) {
       const ctx = await browser.newContext({ viewport: { width, height: 800 } });
+      // A stand-in for the browser voice, so Listen can be checked without sound.
+      await ctx.addInitScript(() => {
+        const log = (window.__spoken = []);
+        let current = null;
+        const fake = {
+          speak(u) { current = u; log.push(u.text); },
+          cancel() { const u = current; current = null; if (u && u.onerror) u.onerror({ error: "canceled" }); log.push("[cancel]"); },
+        };
+        Object.defineProperty(window, "speechSynthesis", { value: fake, configurable: true });
+        Object.defineProperty(window, "SpeechSynthesisUtterance", { value: function (text) { this.text = text; }, configurable: true, writable: true });
+      });
       const page = await ctx.newPage();
       const errors = [];
       page.on("pageerror", (e) => errors.push(e.message));
@@ -56,6 +67,14 @@ async function axe(page, label) {
         result((await page.getAttribute('[data-act="sheet-toggle"]', "aria-expanded")) === "true", `${tag} sheet Show more sets aria-expanded`);
         await axe(page, `${tag} sheet expanded`);
       }
+      // Listen: off until pressed, reads the card, and stops with the same button.
+      result(await page.locator('[data-act="listen"]').getAttribute("aria-pressed") === "false", `${tag} Listen is off until pressed`);
+      await page.click('[data-act="listen"]');
+      const reading = await page.evaluate(() => ({ text: window.__spoken.at(-1), label: document.querySelector('[data-act="listen"]').textContent.trim(), pressed: document.querySelector('[data-act="listen"]').getAttribute("aria-pressed") }));
+      result(/Large central vacuole/.test(reading.text) && reading.label === "Stop reading" && reading.pressed === "true", `${tag} Listen reads the card and shows Stop reading`, JSON.stringify(reading).slice(0, 120));
+      await page.click('[data-act="listen"]');
+      const stopped = await page.evaluate(() => ({ last: window.__spoken.at(-1), label: document.querySelector('[data-act="listen"]').textContent.trim() }));
+      result(stopped.last === "[cancel]" && stopped.label === "Listen", `${tag} Stop reading stops the voice`, JSON.stringify(stopped));
       const pinAt = () => page.evaluate(() => {
         const v = document.querySelector(".stage__pins .stage__pin:nth-child(3), .d2-pin[data-part=nucleus]");
         return v ? (v.getAttribute("transform") || v.style.transform) : "";
@@ -122,6 +141,17 @@ async function axe(page, label) {
       const score = await page.locator("#panel-title").innerText();
       result(/5 of 6/.test(score), `${tag} challenge score counts first tries`, score);
       await axe(page, `${tag} challenge done`);
+      // Results card: needs a name, copies plain text, stores nothing.
+      await page.click('[data-act="copy-results"]');
+      result(await page.getAttribute("#results-name", "aria-invalid") === "true", `${tag} results: copying without a name shows an error`);
+      await page.fill("#results-name", "Sam Rivera");
+      await page.click('[data-act="copy-results"]');
+      await page.waitForFunction(() => document.querySelector("#copy-status").textContent.length > 0, null, { timeout: 5000 }).catch(() => {});
+      const res = await page.evaluate(() => ({ text: document.querySelector("#results-text").value, status: document.querySelector("#copy-status").textContent, stored: localStorage.length + sessionStorage.length + document.cookie.length }));
+      result(/Name: Sam Rivera/.test(res.text) && /Score: 5 of 6/.test(res.text) && /Missed on the first try: Chloroplasts/.test(res.text) && /Copied|Not copied yet/.test(res.status),
+        `${tag} results: plain text with name, score, and missed parts`, res.text.replace(/\n/g, " | "));
+      result(!/Sam Rivera/.test(JSON.stringify(await page.evaluate(() => ({ ...localStorage })))), `${tag} results: the name is not stored`);
+      await axe(page, `${tag} results card`);
       result(errors.length === 0, `${tag} no script errors`, errors.join(" | "));
       await ctx.close();
     }
@@ -170,6 +200,22 @@ async function axe(page, label) {
     await ctx.close();
   }
 
+  // Worksheet: the answer key is hidden for student copies, on screen and in print.
+  {
+    const page = await browser.newPage();
+    const ws = "file://" + path.join(ROOT, "worksheet.html");
+    await page.goto(ws);
+    const shown = async () => page.evaluate(() => getComputedStyle(document.querySelector("#ws-key-section")).display !== "none");
+    await page.emulateMedia({ media: "print" });
+    result(!(await shown()), "worksheet: answer key is left out of a student printout");
+    await page.emulateMedia({ media: "screen" });
+    await page.check("#ws-show-key");
+    await page.emulateMedia({ media: "print" });
+    result(await shown(), "worksheet: Include the answer key adds it to the printout");
+    await page.goto(ws + "?key=1");
+    result(await shown(), "worksheet: the teacher guide link opens it with the key");
+    await page.close();
+  }
   await browser.close();
   console.log(failures ? `\n${failures} state check(s) failed.` : "\nAll state checks passed.");
   process.exit(failures ? 1 : 0);

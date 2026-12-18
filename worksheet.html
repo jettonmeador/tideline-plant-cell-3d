@@ -4,7 +4,18 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Worksheet: Inside a plant cell · Tideline Learning Studio</title>
-  <meta name="description" content="A printable worksheet for the Inside a plant cell model: label the parts, match the jobs, sort plant and animal parts, with an answer key.">
+  <meta name="description" content="A printable worksheet for the Inside a plant cell model: label the parts, match the jobs, sort plant and animal parts, with a teacher answer key.">
+  <meta name="robots" content="noindex, nofollow">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Tideline Learning Studio">
+  <meta property="og:title" content="Worksheet: Inside a plant cell">
+  <meta property="og:description" content="A printable worksheet for the Inside a plant cell model, with an answer key.">
+  <meta property="og:url" content="https://jettonmeador.github.io/tideline-plant-cell-3d/worksheet.html">
+  <meta property="og:image" content="https://jettonmeador.github.io/tideline-plant-cell-3d/assets/share/plant-cell-share.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Inside a plant cell: a numbered diagram of a plant cell beside the title, from Tideline Learning Studio.">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="icon" href="favicon.ico" sizes="any">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -25,6 +36,8 @@
     <div class="ws-actions ws-screen">
       <button type="button" class="tl-btn tl-btn--primary" id="ws-print">Print the worksheet</button>
       <a class="tl-btn tl-btn--secondary" href="./">Back to the model</a>
+      <label class="tl-check ws-keytoggle"><input type="checkbox" id="ws-show-key" aria-describedby="ws-key-hint"> Include the answer key (teacher copy)</label>
+      <p class="ws-hint" id="ws-key-hint">Leave this off for student copies. The key prints on its own last page.</p>
     </div>
 
     <header class="ws-head">
@@ -92,7 +105,7 @@
       </ol>
     </section>
 
-    <section class="ws-part ws-key" aria-labelledby="ws-key">
+    <section class="ws-part ws-key" id="ws-key-section" aria-labelledby="ws-key" hidden>
       <h2 id="ws-key" class="ws-h">Answer key</h2>
       <div class="ws-key__grid">
         <div><h3 class="ws-sub">A. Label the cell</h3><ol id="key-label"></ol></div>
@@ -110,6 +123,12 @@
       <p class="ws-source">Checked against OpenStax Biology 2e, sections 4.3 and 4.4, and Concepts of Biology, section 3.3.</p>
     </section>
   </main>
+  <footer class="app-footer studio-footer ws-screen">
+    <div class="studio-footer__inner">
+      <img src="assets/logo/tideline-mark.svg" alt="" width="32" height="32">
+      <p class="tl-caption">Tideline Learning Studio · <cite>Inside a plant cell</cite>, a sample lesson for grade 7 life science · <a href="./">Model</a> · <a href="teacher-guide.html">Teacher guide</a> · <a href="worksheet.html">Worksheet</a> · 3D model built with three.js</p>
+    </div>
+  </footer>
   <script src="dist/worksheet.js"></script>
 </body>
 </html>

@@ -116,8 +116,10 @@ function useView() {
   view.setLowPower(state.lowPower);
   view.setMotion(!prefersReducedMotion());
   view.setHover(state.hover);
-  view.setSelected(state.selected, { focus: false });
+  view.setSelected(state.selected, { focus: false, dim: state.mode !== "challenge" });
   placeProtein();
+  // The "Pick a part" text differs for the 3D model and the flat diagram.
+  if (state.mode === "explore" && !state.selected && panel) renderPanel();
 }
 
 // A note about the model. Over the 3D model it floats with a close button;
@@ -246,8 +248,66 @@ function animalLine(p) {
     ? `<p class="animal-line animal-line--yes">${icon("check")}<span><strong>In animal cells too.</strong> ${esc(p.animalNote.replace(/ too\.$/, "."))}</span></p>`
     : `<p class="animal-line animal-line--no">${icon("x")}<span><strong>Plant cells only.</strong> ${esc(p.animalNote)}</span></p>`;
 }
+// ---------- Listen (read a card aloud) -----------------------------------------------------
+// Uses the browser's own voice (speechSynthesis). Off until a learner presses
+// Listen; the same button then reads "Stop reading". Any change of card,
+// mode, or Escape stops it. Nothing is sent anywhere.
+const speech = "speechSynthesis" in window && "SpeechSynthesisUtterance" in window ? window.speechSynthesis : null;
+let reading = null; // { id } of the card being read
+function listenButton(id) {
+  if (!speech) return "";
+  const on = reading?.id === id;
+  return `<div class="listen"><button type="button" class="tl-btn tl-btn--secondary tl-btn--sm listen__btn${on ? " is-on" : ""}" data-act="listen" data-part="${id}" aria-pressed="${on}">${icon(on ? "stop" : "speaker")}${on ? "Stop reading" : "Listen"}</button></div>`;
+}
+function cardText(p) {
+  const animal = p.animal ? "In animal cells too. " + p.animalNote : "Plant cells only. " + p.animalNote;
+  return [p.name + ".", animal, p.job, "Think of it like this: " + p.like, p.more].join(" ");
+}
+function syncListen() {
+  for (const b of panel.querySelectorAll("[data-act='listen']")) {
+    const on = reading?.id === b.dataset.part;
+    b.setAttribute("aria-pressed", String(on));
+    b.classList.toggle("is-on", on);
+    b.innerHTML = `${icon(on ? "stop" : "speaker")}${on ? "Stop reading" : "Listen"}`;
+  }
+}
+function stopReading() {
+  if (!reading) return;
+  reading = null;
+  speech?.cancel();
+  syncListen();
+}
+function startReading(id, text) {
+  speech.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = "en-US";
+  u.rate = 0.95;
+  const mine = { id };
+  reading = mine;
+  const done = () => { if (reading === mine) { reading = null; syncListen(); } };
+  u.onend = done;
+  u.onerror = (e) => {
+    done();
+    if (e.error !== "canceled" && e.error !== "interrupted") announce("This browser couldn't read the card aloud.");
+  };
+  speech.speak(u);
+  syncListen();
+}
+function toggleReading(id) {
+  if (reading?.id === id) return stopReading();
+  if (id.startsWith("protein-")) {
+    const step = PROTEIN_TOUR[+id.slice(8)];
+    return startReading(id, `${step.title}. ${step.text} Where: ${PART_BY_ID[step.id].name}. ${PART_BY_ID[step.id].job}`);
+  }
+  const p = PART_BY_ID[id];
+  const lead = panel.querySelector(".panel__lead")?.textContent;
+  startReading(id, (lead ? lead + " " : "") + cardText(p));
+}
+window.addEventListener("pagehide", () => speech?.cancel());
+
 function partBody(p) {
   return `
+    ${listenButton(p.id)}
     ${animalLine(p)}
     <p class="panel__job">${esc(p.job)}</p>
     <div class="tl-callout tl-callout--tip panel__like">
@@ -303,6 +363,10 @@ function applySheet() {
 phoneQuery.addEventListener("change", () => renderPanel());
 
 function renderPanel() {
+  // a new card stops any reading of the old one
+  const card = state.mode === "challenge" || (state.mode === "tour" && state.tourDone) ? null
+    : state.mode === "tour" && state.tourKind === "protein" ? `protein-${state.tour}` : state.selected;
+  if (reading && reading.id !== card) stopReading();
   if (state.mode === "tour") renderTour();
   else if (state.mode === "challenge") renderQuiz();
   else renderExplore();
@@ -315,7 +379,7 @@ function renderExplore() {
       <p class="panel__eyebrow">Explore</p>
       <h2 class="panel__title" id="panel-title">Pick a part</h2>
       ${animalShapeNote()}
-      <p class="panel__job">Drag the model to turn it, and scroll or pinch to zoom. Then pick any part, in the model or in the numbered list, to see what it does.</p>
+      <p class="panel__job">${view === view2d ? "This is a flat diagram of the cell, cut through the middle. Pick any part, in the diagram or in the numbered list, to see what it does." : "Drag the model to turn it, and scroll or pinch to zoom. Then pick any part, in the model or in the numbered list, to see what it does."}</p>
       <div class="tl-callout tl-callout--key">
         ${icon("key")}
         <p class="tl-callout__title">Plant or animal?</p>
@@ -409,6 +473,7 @@ function renderTour() {
       <p class="panel__eyebrow">Follow a protein · stop ${state.tour + 1} of ${steps.length}</p>
       ${progress}
       <h2 class="panel__title" id="panel-title">${esc(step.title)}</h2>
+      ${listenButton(`protein-${state.tour}`)}
       <p class="panel__lead">${esc(step.text)}</p>
       ${animalShapeNote()}
       <p class="panel__where"><span class="panel__num" aria-hidden="true">${p.number}</span><span>Where: <strong>${esc(p.name)}</strong>. ${esc(p.job)}</span></p>
@@ -487,20 +552,20 @@ window.addEventListener("resize", () => placeProtein());
 
 // ---------- Find-it challenge ---------------------------------------------------------------
 function newQuiz() {
-  return { i: 0, picked: null, checked: false, correct: false, firstTry: true, score: 0, done: false, revealed: new Set(), message: null };
+  return { i: 0, picked: null, checked: false, correct: false, firstTry: true, score: 0, done: false, revealed: new Set(), message: null, missed: [], name: "", copyState: null };
 }
 function pickAnswer(id, source) {
   const q = state.quiz;
   if (!q || q.done || (q.checked && q.correct)) {
     // after a correct answer, picking parts just shows them
-    if (q && q.checked && q.correct) { state.selected = id; view.setSelected(id, { focus: false }); syncList(); }
+    if (q && q.checked && q.correct) { state.selected = id; view.setSelected(id, { focus: false, dim: false }); syncList(); }
     return;
   }
   if (q.checked) { q.checked = false; }
   q.picked = id;
   q.message = null;
   state.selected = id;
-  view.setSelected(id, { focus: false });
+  view.setSelected(id, { focus: false, dim: false });
   syncList();
   if (source === "radio") {
     // keep the radios in place so arrow keys keep working; just update the feedback
@@ -542,10 +607,19 @@ function renderQuiz() {
       <p class="panel__eyebrow">Challenge complete</p>
       <h2 class="panel__title" id="panel-title">You found ${q.score} of ${QUESTIONS.length} on the first try</h2>
       <p class="panel__job">${q.score === QUESTIONS.length ? "Every one on the first try. You know your way around a plant cell." : q.score >= 4 ? "Nice work. Try again to get every one on the first try." : "Take the tour to review the parts, then try again. Each try helps it stick."}</p>
+      ${resultsCard(q)}
       <div class="tl-btn-group panel__actions">
         <button type="button" class="tl-btn tl-btn--primary" data-act="start-challenge">Try the challenge again</button>
         <button type="button" class="tl-btn tl-btn--secondary" data-act="start-tour">Take the tour</button>
       </div>`;
+    const nameInput = panel.querySelector("#results-name");
+    nameInput.addEventListener("input", () => {
+      q.name = nameInput.value;
+      q.copyState = null;
+      panel.querySelector("#results-text").value = resultsText(q);
+      setNameError(false);
+      panel.querySelector("#copy-status").innerHTML = "";
+    });
     return;
   }
   const item = QUESTIONS[q.i];
@@ -577,6 +651,78 @@ function renderQuiz() {
   form.addEventListener("change", (e) => { if (e.target.name === "answer") pickAnswer(e.target.value, "radio"); });
   form.addEventListener("submit", (e) => { e.preventDefault(); checkAnswer(); });
 }
+// ---------- Class results (no server) ---------------------------------------------------------
+// A plain-text summary the student copies and pastes into the class LMS.
+// The name lives only in this page while it's open: nothing is stored or sent.
+function resultsText(q) {
+  const lines = [
+    "Inside a plant cell: find-it challenge",
+    `Name: ${q.name.trim() || "(add your name)"}`,
+    `Score: ${q.score} of ${QUESTIONS.length} found on the first try`,
+    q.missed.length
+      ? `Missed on the first try: ${q.missed.map((id) => PART_BY_ID[id].name).join(", ")}`
+      : "Missed on the first try: none",
+    `Date: ${new Date().toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" })}`,
+  ];
+  return lines.join("\n");
+}
+function resultsCard(q) {
+  const missed = q.missed.length
+    ? `<p class="results__missed">To review: ${q.missed.map((id) => `<strong>${esc(PART_BY_ID[id].name)}</strong>`).join(", ")}.</p>`
+    : "";
+  return `
+    <section class="results" aria-labelledby="results-title">
+      <h3 class="results__title" id="results-title">Share your results</h3>
+      ${missed}
+      <p class="results__how">Add your name, copy your results, and paste them where your teacher asks, like your class page. Nothing is saved or sent from here.</p>
+      <div class="tl-field results__field">
+        <label class="tl-label" for="results-name">Your name</label>
+        <input class="tl-input" id="results-name" type="text" autocomplete="off" spellcheck="false" value="${esc(q.name)}" aria-describedby="results-name-error">
+        <p class="tl-error-msg" id="results-name-error" hidden>${icon("x")}Add your name so your teacher knows whose results these are.</p>
+      </div>
+      <div class="tl-field results__field">
+        <label class="tl-label" for="results-text">Your results</label>
+        <textarea class="tl-textarea results__text" id="results-text" rows="5" readonly>${esc(resultsText(q))}</textarea>
+      </div>
+      <button type="button" class="tl-btn tl-btn--primary" data-act="copy-results">${icon("copy")}Copy results</button>
+      <p class="results__status" id="copy-status" role="status"></p>
+    </section>`;
+}
+function setNameError(on) {
+  const input = panel.querySelector("#results-name");
+  input?.setAttribute("aria-invalid", String(on));
+  input?.closest(".tl-field").classList.toggle("is-invalid", on);
+  panel.querySelector("#results-name-error").hidden = !on;
+}
+async function copyResults() {
+  const q = state.quiz;
+  const status = panel.querySelector("#copy-status");
+  if (!q.name.trim()) {
+    setNameError(true);
+    panel.querySelector("#results-name").focus();
+    return;
+  }
+  const text = resultsText(q);
+  const area = panel.querySelector("#results-text");
+  area.value = text;
+  let ok = false;
+  try {
+    // some browsers never answer when the clipboard is blocked, so give up after a moment
+    await Promise.race([navigator.clipboard.writeText(text), new Promise((_, no) => setTimeout(() => no(new Error("timeout")), 1500))]);
+    ok = true;
+  } catch { /* fall back below */ }
+  if (!ok) {
+    area.focus();
+    area.select();
+    try { ok = document.execCommand("copy"); } catch { ok = false; }
+  }
+  status.innerHTML = ok
+    ? `${icon("check")}<span><strong>Copied.</strong> Now paste your results where your teacher asked.</span>`
+    : `${icon("info")}<span><strong>Not copied yet.</strong> Your results are selected in the box above. Press Ctrl+C (or Command+C), then paste them.</span>`;
+  status.className = `results__status ${ok ? "is-ok" : "is-note"}`;
+  if (!ok) { area.focus(); area.select(); }
+}
+
 // Bring the question and feedback into view without jumping the page.
 function showQuizTop(focusEl) {
   focusEl?.focus({ preventScroll: true });
@@ -599,7 +745,7 @@ function checkAnswer() {
   q.correct = q.picked === item.answer;
   if (q.correct && q.firstTry) q.score++;
   if (!q.correct) q.firstTry = false;
-  if (q.correct) { q.revealed.add(item.answer); view.setSelected(item.answer, { focus: true }); }
+  if (q.correct) { q.revealed.add(item.answer); view.setSelected(item.answer, { focus: true, dim: false }); }
   syncList();
   renderQuiz();
   // Focus lands on the Next button (correct) or the feedback itself, which a
@@ -609,6 +755,7 @@ function checkAnswer() {
 }
 function nextQuestion() {
   const q = state.quiz;
+  if (!(q.checked && q.correct && q.firstTry)) q.missed.push(QUESTIONS[q.i].answer);
   if (q.i >= QUESTIONS.length - 1) { q.done = true; announce(`Challenge complete. You found ${q.score} of ${QUESTIONS.length} on the first try.`); }
   else Object.assign(q, { i: q.i + 1, picked: null, checked: false, correct: false, firstTry: true, message: null });
   state.selected = null;
@@ -707,6 +854,8 @@ panel.addEventListener("click", (e) => {
     } else { goTour(state.tour + 1); panel.querySelector("[data-act='tour-next']")?.focus({ preventScroll: true }); }
   } else if (act === "tour-back") { goTour(state.tour - 1); (panel.querySelector("[data-act='tour-back']:not([disabled])") || panel.querySelector("[data-act='tour-next']"))?.focus({ preventScroll: true }); }
   else if (act === "quiz-next") nextQuestion();
+  else if (act === "listen") toggleReading(b.dataset.part);
+  else if (act === "copy-results") copyResults();
 });
 // After re-rendering, keep focus on the matching Previous/Next button.
 function focusSame(act, b) {
@@ -717,6 +866,7 @@ function focusSame(act, b) {
 
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
+  if (reading) { stopReading(); return; }
   if (state.mode === "explore" && state.selected) select(null, "key");
 });
 

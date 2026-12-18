@@ -1,12 +1,13 @@
 {
   "name": "tideline-plant-cell-3d",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "description": "Inside a plant cell: an interactive 3D model for grade 7 life science (Tideline Learning Studio)",
   "scripts": {
     "build": "esbuild src/app.js --bundle --minify --format=iife --target=es2020 --legal-comments=eof --outfile=dist/app.js && esbuild src/view3d-entry.js --bundle --minify --format=iife --target=es2020 --legal-comments=eof --alias:three=./vendor/three/three.module.js --outfile=dist/view3d.js && esbuild src/worksheet.js --bundle --minify --format=iife --target=es2020 --legal-comments=eof --outfile=dist/worksheet.js",
     "check": "node scripts/check-tokens.cjs && node scripts/check-a11y.cjs && node scripts/check-states.cjs",
-    "screenshots": "node scripts/screenshots.cjs"
+    "screenshots": "node scripts/screenshots.cjs",
+    "share-image": "node scripts/share-image.cjs"
   },
   "devDependencies": {
     "axe-core": "^4.10.0",
