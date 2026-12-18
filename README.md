@@ -1,20 +1,22 @@
 # tideline-plant-cell-3d
 
-**Inside a plant cell**: an explorable 3D model for grade 7 life science (sample, Tideline Learning Studio). Milestone 1 of 3.
+**Inside a plant cell**: an explorable 3D model for grade 7 life science (sample, Tideline Learning Studio). Milestone 2 of 3.
 
-Open `index.html` in a browser. It works straight from the folder (double-click) or from any static web host. No internet is needed except for the brand fonts, which fall back to system fonts if they're blocked.
+Open `index.html` in a browser. It works straight from the folder (double-click) or from any static web host. No internet is needed: three.js and the brand fonts are saved in the project.
 
 ![Desktop view](docs/screenshots/desktop-1-overview.png)
 
 ## What learners can do
 
-- **Explore.** Turn the cell (drag, or arrow keys when the model has focus), zoom (scroll, pinch, the + and − buttons, or the + and − keys). Hovering over a part highlights it and shows its name. Clicking or tapping a part opens its info panel, and the camera glides to it while the other parts fade back.
+- **Explore.** Turn the cell (drag, or arrow keys when the model has focus), zoom (scroll, pinch, the + and − buttons, or the + and − keys). Hovering over a part highlights it and shows its name. Clicking or tapping a part opens its info panel. The camera glides to frame the part at about 40% of the view with the cell around it, and the other parts fade back. A click always picks the part in front.
+- **Phone bottom sheet.** On phones a picked part's card and each tour stop slide up from the bottom, so the model stays in view. Show more grows the card (and shows the tour choice), Close (or End the tour) puts it away.
 - **Numbered parts list.** 10 real buttons in an ordered list. Up and Down arrows move between parts, Enter opens one, and Escape returns to the whole cell. A screen reader announces each part as it's picked.
-- **Take the tour.** 10 stops with Back and Next, ordered outside to inside, then following a protein (nucleus → ribosomes → ER → Golgi), then energy and water.
-- **Find-it challenge.** 6 questions. Answer by picking the part in the model, in the parts list, or with the radio buttons. Feedback says "Correct" or "Not quite" with an icon, words, and a reason. The score counts first tries.
-- **Compare with an animal cell.** Fades out the cell wall, chloroplasts, and large central vacuole, the parts animal cells don't have, and marks them in the list.
+- **Take the tour.** Two tours with Back and Next. *Parts of the cell* has 10 stops, outside to inside. *Follow a protein* has 6 stops: a marker carries the instructions from the nucleus out through a nuclear pore, then becomes the protein at a ribosome on the rough ER, goes through the ER and the Golgi, and leaves the cell at the membrane.
+- **Find-it challenge.** 6 questions. During the challenge parts go by number only ("Part 6") in the list, the answer choices, the hover label, and announcements, and a part's name shows once its question is answered. Screen reader users hear a short description of what each numbered part looks like, the same clue sighted learners get from the model. "Not quite" says why without naming the wrong pick. The question and feedback sit together at the top of the panel, so Check answer never jumps the page. The score counts first tries.
+- **Compare with an animal cell.** Fades out the cell wall, chloroplasts, and large central vacuole, marks them in the list, and eases the cell into a rounder shape. The panel says why: with no stiff wall, nothing holds an animal cell in a box. (Paused during the challenge, because the fading would hint at answers.)
+- **Printable worksheet.** `worksheet.html` (linked under "Sources and notes for teachers"): an unlabeled numbered diagram with a word bank, match the job, plant/animal/both, three short-answer questions, and an answer key on its own page. It prints on 4 letter pages.
 - **Low power mode.** Stops the idle drift, lowers the resolution, and only draws when something changes. It turns itself on (with a note) if the first few seconds run below about 26 frames per second, and the choice is remembered.
-- **Flat diagram.** A 2D SVG drawing of the same cell, built from the same layout numbers. It's used automatically when a device has no WebGL, and anyone can switch to it. Add `?view=2d` to the address to open it directly.
+- **Flat diagram.** A 2D SVG drawing of the same cell, built from the same layout numbers. It's used automatically when a device has no WebGL, and anyone can switch to it. Add `?view=2d` to the address to open it directly. On phones its numbered markers grow so they stay at least about 30 CSS pixels across.
 - **Reduced motion.** With "reduce motion" turned on in the device settings, the camera jumps instead of gliding, fades are instant, and the idle drift is off. The motion tokens drop to 0ms.
 
 ## Files
@@ -26,10 +28,13 @@ Open `index.html` in a browser. It works straight from the folder (double-click)
 | `css/app.css` | Page styles, tokens only |
 | `src/content.js` | All learner-facing text: parts, tour, questions, sources |
 | `src/layout.js` | Positions and sizes of every part. Both views draw from it. |
-| `src/view3d.js` | The three.js model |
+| `src/view3d.js`, `src/view3d-entry.js` | The three.js model, and the entry for its separate bundle |
+| `src/webgl.js` | WebGL check, kept apart so the page decides before downloading three.js |
+| `worksheet.html`, `css/worksheet.css`, `src/worksheet.js` | Printable worksheet |
+| `fonts/` | Self-hosted Fraunces and Inter (Latin subset, SIL Open Font License) |
 | `src/view2d.js` | The SVG diagram |
 | `src/app.js` | Modes, list, panel, toggles |
-| `dist/app.js` | Built bundle (three.js included). Committed so the page runs with no build step. |
+| `dist/app.js`, `dist/view3d.js`, `dist/worksheet.js` | Built bundles, committed so the page runs with no build step. `view3d.js` holds three.js and loads only on devices that can show 3D. |
 | `vendor/three/` | three.js r187 (MIT) and the two add-ons used (OrbitControls, BufferGeometryUtils), saved in the project |
 | `scripts/` | Brand checks and screenshots |
 | `docs/screenshots/` | Chromebook (1366×768), desktop (1920×1080), and phone (iPhone 13) screenshots |
@@ -46,7 +51,7 @@ npm run check
 
 1. `scripts/check-tokens.cjs` makes sure the project's own CSS and JS have no raw hex colors, px values, extra shadows, gradients, or untokened fonts.
 2. `scripts/check-a11y.cjs` is the brand kit check. It verifies token contrast pairings and runs axe-core WCAG 2.2 A/AA at 1280px and 390px, plus a phone overflow check, on the 3D page and the 2D fallback.
-3. `scripts/check-states.cjs` runs axe in every state a learner reaches (part selected, compare, tour, challenge feedback, challenge done) at 1366, 390, and 320px, in 3D and 2D. It also does a keyboard-only run with reduced motion and a 200% zoom overflow check.
+3. `scripts/check-states.cjs` checks the layout (no chloroplast or mitochondrion in or behind the vacuole), then runs axe in every state a learner reaches (part selected, phone sheet, compare, both tours, challenge feedback, challenge done) at 1366 and 320px, in 3D and 2D. It also checks that challenge names stay hidden until answered (list, answers, hover label), that "Not quite" doesn't name the pick, that Check answer keeps the question and feedback in view, that compare rounds the cell and explains why, and that the protein marker reaches the last stop. Then a keyboard-only run with reduced motion and a 200% zoom overflow check.
 
 `npm run screenshots` regenerates `docs/screenshots/`.
 
@@ -72,8 +77,15 @@ Playwright must be installed with Chromium. Headless Chromium draws WebGL in sof
 | `--app-list-width`, `--app-panel-width` | `17rem`, `23rem` | layout columns |
 | `--app-stage-min-height`, `--app-stage-max-height`, `--app-stage-offset`, `--app-stage-height-phone` | `28rem`, `52rem`, `12.5rem`, `62svh` | stage sizing (fits a 768px-tall Chromebook) |
 | `--app-marker-size`, `--app-swatch-size` | `1.75rem`, `0.75rem` | numbered pins, color keys |
-| `--opacity-faded`, `--opacity-faded-key`, `--opacity-dimmed` | `0.12`, `0.35`, `0.4` | faded and dimmed parts (graphics only) |
+| `--opacity-faded`, `--opacity-faded-key`, `--opacity-dimmed` | `0.12`, `0.35`, `0.25` | faded and dimmed parts (graphics only). Dimmed was 0.4 in milestone 1. |
 | `--duration-camera`, `--duration-fade`, `--duration-idle` | `1100ms`, `500ms`, `6s` | camera glide, part fades, idle drift. All are 0 under reduced motion. |
+| `--duration-morph`, `--duration-protein` | `1400ms`, `2400ms` | plant box easing into the rounder animal shape; one leg of the protein marker's trip. Both 0 under reduced motion. |
+| `--app-sheet-height`, `--app-sheet-height-full` | `48svh`, `82svh` | phone bottom sheet, short and after Show more |
+| `--app-protein-size` | `1.125rem` | the protein marker's dot |
+| `--z-sheet` | `20` | phone bottom sheet stacking |
+| `--ws-diagram-width`, `--ws-line`, `--ws-line-short`, `--ws-box-size` | `34rem`, `14rem`, `8rem`, `1.25rem` | worksheet diagram, write-in lines, check boxes |
+
+`tokens.css` has one more project change: its Google Fonts `@import` now points at `fonts/fonts.css`, the self-hosted copy of the same families.
 
 Contrast pairings for the organelle edges on cytoplasm were added to the check script. All are 3:1 or better as graphics. Organelle colors are never used for text, and every part is also identified by its number and name.
 
@@ -85,3 +97,18 @@ Every part's job, comparison, and plant/animal answer was checked against:
 - Fowler, Roush & Wise, *Concepts of Biology*, OpenStax (2013), [section 3.3 Eukaryotic Cells](https://openstax.org/books/concepts-biology/pages/3-3-eukaryotic-cells)
 
 Key points it confirms: plant cells have a cell wall (mostly cellulose), chloroplasts, and a large central vacuole, and animal cells don't. Plant cells also have mitochondria. Animal cells may have small vacuoles. Rough ER helps make proteins and smooth ER makes lipids. The Golgi sorts, tags, and packages proteins and lipids. When the central vacuole loses water, the plant wilts.
+
+The "Follow a protein" tour follows Biology 2e 4.3 (DNA is copied into mRNA, which leaves through nuclear pores to the ribosomes) and 4.4 (proteins made on the rough ER travel in vesicles to the Golgi's cis face, then leave from the trans face in vesicles that fuse with the membrane and release their contents outside the cell). The animal-cell shape note follows Biology 2e 4.3: the cell wall "gives shape to the cell".
+
+## Download size (milestone 2)
+
+What a browser downloads to show the 3D page, measured from the files (gzip level 9 stands in for a web host's compression; fonts are already compressed).
+
+| | Milestone 1 | Milestone 2 |
+|---|---|---|
+| Page, CSS, logo, favicon, scripts | 745,701 B raw / 193,922 B gzip | 140,782 B raw / 41,134 B gzip, plus the 3D bundle 632,462 B raw / 162,524 B gzip |
+| Fonts | Google Fonts CSS 14,154 B (907 B gzip) + 197,292 B woff2 from fonts.gstatic.com | 788 B CSS + 95,480 B woff2, same host |
+| **Total, 3D** | **957,147 B raw, about 392 KB over the wire** | **869,512 B raw, about 300 KB over the wire (24% less)** |
+| **Total, no WebGL (2D diagram)** | same as 3D | **237,050 B raw, about 137 KB over the wire (65% less)** |
+
+How: the fonts are self-hosted and cut to the Latin characters and the weights the brand uses (Fraunces at Medium 500 only), and three.js moved to a second bundle that loads only when the device can show 3D. The page and its controls work while that bundle downloads. The 3D bundle is already tree-shaken; most of it is three.js's WebGL renderer and shaders.

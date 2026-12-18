@@ -1,0 +1,61 @@
+/* Printable worksheet (worksheet.html). Screen: a calm page with a Print
+   button. Paper: letter or A4, black ink friendly, answer key on its own page. */
+.ws { max-width: var(--container); margin: 0 auto; padding: var(--space-6) var(--space-8) var(--space-12); }
+.ws-actions { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-bottom: var(--space-6); }
+.ws-head { border-bottom: var(--border-hairline); padding-bottom: var(--space-4); margin-bottom: var(--space-6); }
+.ws-title { margin: 0 0 var(--space-4); }
+.ws-fields { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-8); }
+.ws-fields p { margin: 0; display: flex; align-items: flex-end; gap: var(--space-2); }
+.ws-line { display: inline-block; width: var(--ws-line); height: var(--space-6); border-bottom: var(--border-control); border-color: var(--color-text); vertical-align: bottom; }
+.ws-line--short { width: var(--ws-line-short); }
+.ws-line--full { display: block; width: 100%; }
+.ws-box { display: inline-block; width: var(--ws-box-size); height: var(--ws-box-size); border: var(--border-control); border-color: var(--color-text); border-radius: var(--radius-sm); }
+.ws-part { margin-bottom: var(--space-8); }
+.ws-h { font: var(--weight-medium) var(--text-xl)/var(--leading-snug) var(--font-heading); color: var(--color-heading); margin: 0 0 var(--space-2); }
+.ws-sub { font-size: var(--text-sm); font-weight: var(--weight-semibold); margin: 0 0 var(--space-2); }
+.ws-a { display: flex; flex-wrap: wrap; gap: var(--space-6); align-items: flex-start; margin-bottom: var(--space-4); }
+.ws-diagram { flex: 1 1 var(--ws-diagram-width); max-width: var(--ws-diagram-width); border: var(--border-hairline); }
+.ws-diagram .stage__diagram { padding: var(--space-2); }
+.ws-diagram .d2 { cursor: default; }
+.ws-a__side { flex: 1 1 var(--ws-line); }
+.ws-bank { list-style: none; padding: var(--space-3) var(--space-4); margin: 0; border: var(--border-hairline); columns: 2; column-gap: var(--space-6); font-size: var(--text-sm); }
+.ws-bank li { padding-block: var(--space-1); break-inside: avoid; }
+.ws-table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
+.ws-table th, .ws-table td { text-align: left; padding: var(--space-2) var(--space-3); border-bottom: var(--border-hairline); vertical-align: bottom; }
+.ws-table thead th { font-weight: var(--weight-semibold); border-bottom: var(--border-control); border-color: var(--color-text); }
+.ws-table tbody th { font-weight: var(--weight-medium); width: 1%; white-space: nowrap; }
+.ws-table--sort tbody th { width: auto; }
+.ws-table--sort td { width: var(--ws-line-short); }
+.ws-table .ws-line { width: 100%; }
+.ws-table--jobs td:last-child { width: var(--ws-line); }
+@media (max-width: 52rem) { .ws-table--jobs td:last-child { width: var(--ws-line-short); } }
+.ws-questions { padding-left: var(--space-5); }
+.ws-questions li { margin-bottom: var(--space-6); }
+.ws-questions .ws-line--full { height: var(--space-8); }
+.ws-key { border-top: var(--border-accent); padding-top: var(--space-4); }
+.ws-key__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(var(--app-list-width), 1fr)); gap: var(--space-4) var(--space-8); font-size: var(--text-sm); }
+.ws-key__grid ol, .ws-key__grid ul { margin: 0; padding-left: var(--space-8); }
+.ws-key__grid li { margin-bottom: var(--space-1); }
+.ws-plain { list-style: none; padding-left: 0 !important; }
+.ws-source { font-size: var(--text-xs); color: var(--color-text-muted); margin-top: var(--space-4); }
+
+@media (max-width: 52rem) {
+  .ws { padding: var(--space-4) var(--space-4) var(--space-10); }
+  .ws-table--sort td { width: auto; }
+  .ws-bank { columns: 1; }
+}
+
+@media print {
+  @page { margin: 1.5cm; }
+  body.ws-body { background: var(--color-surface); }
+  .ws-screen, .tl-skip { display: none !important; }
+  .ws { max-width: none; padding: 0; }
+  .ws-head { margin-bottom: var(--space-4); }
+  .ws-part { break-inside: avoid; margin-bottom: var(--space-5); }
+  .ws-part:has(.ws-a) { break-inside: auto; }
+  .ws-table tr { break-inside: avoid; }
+  .ws-key { break-before: page; }
+  .ws-diagram { max-width: 62%; }
+  .ws-table th, .ws-table td { padding-block: var(--space-1); }
+  .ws-part:has(.ws-a) { break-after: page; }
+}

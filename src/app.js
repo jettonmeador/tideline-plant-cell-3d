@@ -1,9 +1,10 @@
 // Page logic: parts list, modes (explore, tour, find-it challenge), toggles,
 // and the link between the list, the panel and whichever view is showing.
-import { PARTS, PART_BY_ID, TOUR, QUESTIONS, SOURCES } from "./content.js";
-import { createView3D, webglAvailable } from "./view3d.js";
+import { PARTS, PART_BY_ID, TOUR, PROTEIN_TOUR, ANIMAL_SHAPE_NOTE, QUESTIONS, SOURCES } from "./content.js";
+import { PROTEIN_LEGS } from "./layout.js";
+import { webglAvailable } from "./webgl.js";
 import { createView2D } from "./view2d.js";
-import { prefersReducedMotion } from "./tokens.js";
+import { prefersReducedMotion, readDuration } from "./tokens.js";
 
 const $ = (s, root = document) => root.querySelector(s);
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -27,6 +28,7 @@ const state = {
   lowPower: store.get("tl-cell-lowpower") === "1",
   flat: false,
   tour: 0,
+  tourKind: "parts", // "parts" or "protein"
   tourDone: false,
   quiz: null,
 };
@@ -50,12 +52,28 @@ const handlers = {
     announce("Low power mode is now on, because this computer seems to be working hard.");
   },
 };
-let view3d = null, view2d = null, view = null;
-const can3d = webglAvailable() && !/[?&]view=2d\b/.test(location.search);
-if (can3d) {
-  try { view3d = createView3D(stage, handlers); } catch (err) { console.warn(err); view3d = null; }
+let view3d = null, view2d = null;
+// Until a real view is ready, calls go nowhere.
+const NO_VIEW = new Proxy({ kind: "none", project: () => ({ x: 0, y: 0, visible: false }) }, {
+  get: (t, k) => (k in t ? t[k] : () => {}),
+});
+let view = NO_VIEW;
+handlers.onFrame = () => placeProtein();
+
+// The 3D model (three.js) is a second download, fetched only on devices that
+// can show 3D. Everything else on the page works without it.
+const BUNDLE_3D = (document.currentScript?.src || "dist/app.js").replace(/app\.js(\?.*)?$/, "view3d.js");
+function loadView3D() {
+  return new Promise((resolve, reject) => {
+    if (window.TidelineView3D) return resolve(window.TidelineView3D);
+    const s = document.createElement("script");
+    s.src = BUNDLE_3D;
+    s.onload = () => (window.TidelineView3D ? resolve(window.TidelineView3D) : reject(new Error("3D bundle empty")));
+    s.onerror = () => reject(new Error("3D bundle failed to load"));
+    document.head.append(s);
+  });
 }
-if (!view3d) {
+function fallBackTo2D() {
   state.flat = true;
   const t = $("#toggle-flat");
   t.checked = true;
@@ -64,10 +82,31 @@ if (!view3d) {
   $("#toggle-lowpower").closest("label").hidden = true;
   showNotice("Your device can't show the 3D model, so here is a flat diagram of the same cell. Everything else works the same way.", "note");
 }
+const can3d = webglAvailable() && !/[?&]view=2d\b/.test(location.search);
+const ready = (async () => {
+  if (!can3d) return fallBackTo2D();
+  stage.classList.add("is-loading");
+  const loading = document.createElement("p");
+  loading.className = "stage__loading";
+  loading.textContent = "Loading the 3D model…";
+  stage.append(loading);
+  try {
+    const { createView3D } = await loadView3D();
+    view3d = createView3D(stage, handlers);
+  } catch (err) {
+    console.warn(err);
+    view3d = null;
+    fallBackTo2D();
+  } finally {
+    loading.remove();
+    stage.classList.remove("is-loading");
+  }
+})();
 function useView() {
   const want = state.flat || !view3d ? "2d" : "3d";
   if (want === "2d" && !view2d) view2d = createView2D(stage, handlers);
   view = want === "2d" ? view2d : view3d;
+  view.setLabeler(label);
   view3d?.setActive(want === "3d");
   view2d?.setActive(want === "2d");
   stage.classList.toggle("is-flat", want === "2d");
@@ -78,6 +117,7 @@ function useView() {
   view.setMotion(!prefersReducedMotion());
   view.setHover(state.hover);
   view.setSelected(state.selected, { focus: false });
+  placeProtein();
 }
 
 // A note about the model. Over the 3D model it floats with a close button;
@@ -100,7 +140,7 @@ list.innerHTML = PARTS.map((p) => `
     <button type="button" class="part-btn" data-part="${p.id}" aria-pressed="false">
       <span class="part-btn__num" aria-hidden="true">${p.number}</span>
       <span class="part-btn__swatch part-btn__swatch--${p.id}" aria-hidden="true"></span>
-      <span class="part-btn__name"><span class="tl-visually-hidden">${p.number}. </span>${esc(p.name)}</span>
+      <span class="part-btn__name"></span>
       ${p.animal ? "" : `<span class="parts__tag">Plants only</span>`}
     </button>
   </li>`).join("");
@@ -127,10 +167,32 @@ list.addEventListener("keydown", (e) => {
   partButtons[j].focus();
 });
 
+// ---------- Names in the find-it challenge ----------------------------------------
+// During the challenge, parts go by their number only ("Part 6"), so the list,
+// the answer choices, the hover label and announcements don't give answers
+// away. A part's name shows once its question is answered. Screen reader users
+// get a short description of what each numbered part looks like instead,
+// the same clue sighted learners get from the model.
+const hidingNames = () => state.mode === "challenge" && state.quiz && !state.quiz.done;
+const named = (id) => !hidingNames() || state.quiz.revealed.has(id);
+function label(id) {
+  const p = PART_BY_ID[id];
+  return named(id) ? `${p.number}. ${p.name}` : `Part ${p.number}`;
+}
+function nameHTML(id) {
+  const p = PART_BY_ID[id];
+  return named(id)
+    ? `<span class="tl-visually-hidden">${p.number}. </span>${esc(p.name)}`
+    : `Part ${p.number}<span class="tl-visually-hidden">: ${esc(p.looks)}</span>`;
+}
+
 function syncList() {
   const answering = state.mode === "challenge";
   for (const b of partButtons) {
     const id = b.dataset.part;
+    const html = nameHTML(id);
+    const nameEl = b.querySelector(".part-btn__name");
+    if (nameEl.innerHTML !== html) nameEl.innerHTML = html;
     b.setAttribute("aria-pressed", String(state.selected === id));
     b.classList.toggle("is-hover", state.hover === id);
     b.classList.toggle("is-faded", state.compare && !PART_BY_ID[id].animal);
@@ -149,7 +211,8 @@ function setHover(id, source) {
 function pick(id, source) {
   if (state.mode === "challenge") return pickAnswer(id, source);
   if (state.mode === "tour") {
-    const i = TOUR.findIndex((s) => s.id === id);
+    const i = tourSteps().findIndex((s) => s.id === id);
+    if (i < 0) { announce(`${PART_BY_ID[id].name} isn't a stop on this tour. Choose Next or Back to move along it.`); return; }
     state.tourDone = false;
     return goTour(i, source);
   }
@@ -158,9 +221,11 @@ function pick(id, source) {
 
 function select(id, source) {
   const same = state.selected === id && source !== "tour";
+  const wasSheet = sheetActive();
   state.selected = id;
   view.setSelected(id, { focus: !same || source === "list" });
   syncList();
+  if (!wasSheet || !id) sheetExpanded = false;
   renderPanel();
   if (id) {
     const p = PART_BY_ID[id];
@@ -193,14 +258,63 @@ function partBody(p) {
     <p class="panel__more">${esc(p.more)}</p>`;
 }
 
+// While "Compare with an animal cell" is on, the panel says why the cell
+// looks rounder.
+function animalShapeNote() {
+  if (!state.compare) return "";
+  return `<div class="tl-callout tl-callout--note panel__shape">
+      ${icon("info")}
+      <p class="tl-callout__title">Why it's rounder now</p>
+      <p class="tl-callout__body">${esc(ANIMAL_SHAPE_NOTE)}</p>
+    </div>`;
+}
+
+// ---------- Phone bottom sheet ----------------------------------------------------------
+// On phones a picked part's card (and each tour stop) slides up from the bottom
+// over the page, so the model stays in view above it. It starts short and can
+// grow with "Show more".
+const phoneQuery = window.matchMedia("(max-width: 52rem)");
+let sheetExpanded = false;
+function sheetActive() {
+  if (!phoneQuery.matches) return false;
+  if (state.mode === "explore") return !!state.selected;
+  if (state.mode === "tour") return !state.tourDone;
+  return false;
+}
+function sheetHead(closeLabel) {
+  return `<div class="sheet__bar">
+      <button type="button" class="tl-btn tl-btn--text tl-btn--sm sheet__more" data-act="sheet-toggle" aria-expanded="${sheetExpanded}" aria-controls="panel">${sheetExpanded ? "Show less" : "Show more"}</button>
+      <button type="button" class="tl-btn tl-btn--text tl-btn--sm sheet__close" data-act="sheet-close">${icon("x")}${closeLabel}</button>
+    </div>`;
+}
+const sheetSize = new ResizeObserver(() => {
+  const h = panel.classList.contains("is-sheet") ? panel.getBoundingClientRect().height : 0;
+  document.documentElement.style.setProperty("--sheet-space", h + "px");
+});
+sheetSize.observe(panel);
+function applySheet() {
+  const on = sheetActive();
+  panel.classList.toggle("is-sheet", on);
+  panel.classList.toggle("is-expanded", on && sheetExpanded);
+  document.body.classList.toggle("has-sheet", on);
+  if (on) panel.scrollTop = 0; // each new card starts at its title
+  if (!on) document.documentElement.style.setProperty("--sheet-space", "0px");
+}
+phoneQuery.addEventListener("change", () => renderPanel());
+
 function renderPanel() {
-  if (state.mode === "tour") return renderTour();
-  if (state.mode === "challenge") return renderQuiz();
+  if (state.mode === "tour") renderTour();
+  else if (state.mode === "challenge") renderQuiz();
+  else renderExplore();
+  applySheet();
+}
+function renderExplore() {
   const p = state.selected && PART_BY_ID[state.selected];
   if (!p) {
     panel.innerHTML = `
       <p class="panel__eyebrow">Explore</p>
       <h2 class="panel__title" id="panel-title">Pick a part</h2>
+      ${animalShapeNote()}
       <p class="panel__job">Drag the model to turn it, and scroll or pinch to zoom. Then pick any part, in the model or in the numbered list, to see what it does.</p>
       <div class="tl-callout tl-callout--key">
         ${icon("key")}
@@ -209,63 +323,171 @@ function renderPanel() {
       </div>
       <div class="tl-btn-group panel__actions">
         <button type="button" class="tl-btn tl-btn--primary" data-act="start-tour">Take the tour${icon("right")}</button>
+        <button type="button" class="tl-btn tl-btn--secondary" data-act="start-protein">Follow a protein</button>
       </div>`;
     return;
   }
   const i = PARTS.findIndex((x) => x.id === p.id);
   const prev = PARTS[(i - 1 + PARTS.length) % PARTS.length], next = PARTS[(i + 1) % PARTS.length];
+  const sheet = sheetActive();
   panel.innerHTML = `
+    ${sheet ? sheetHead("Close") : ""}
     <p class="panel__eyebrow">Part ${p.number} of ${PARTS.length}</p>
     <h2 class="panel__title" id="panel-title"><span class="panel__num" aria-hidden="true">${p.number}</span>${esc(p.name)}</h2>
+    ${animalShapeNote()}
     ${partBody(p)}
     <div class="panel__nav">
       <button type="button" class="tl-btn tl-btn--secondary tl-btn--sm" data-act="part" data-part="${prev.id}">${icon("left")}Previous part</button>
       <button type="button" class="tl-btn tl-btn--secondary tl-btn--sm" data-act="part" data-part="${next.id}">Next part${icon("right")}</button>
     </div>
-    <button type="button" class="tl-btn tl-btn--text panel__close" data-act="clear">Show the whole cell</button>`;
+    ${sheet ? "" : `<button type="button" class="tl-btn tl-btn--text panel__close" data-act="clear">Show the whole cell</button>`}`;
 }
 
-// ---------- Tour ------------------------------------------------------------------------
+// ---------- Tours ------------------------------------------------------------------------
+// Two tours share the tour mode: the 10 parts, and "Follow a protein", which
+// moves a marker from the nucleus out of the cell in 6 stops.
+const tourSteps = () => (state.tourKind === "protein" ? PROTEIN_TOUR : TOUR);
 function goTour(i, source = "tour") {
-  state.tour = Math.max(0, Math.min(TOUR.length - 1, i));
+  const steps = tourSteps();
+  const prevStop = state.tour;
+  state.tour = Math.max(0, Math.min(steps.length - 1, i));
   state.tourDone = false;
-  state.selected = TOUR[state.tour].id;
-  view.setSelected(state.selected, { focus: true });
+  state.selected = steps[state.tour].id;
+  if (state.tourKind === "protein") {
+    view.setSelected(state.selected, { focus: false });
+    const leg = PROTEIN_LEGS[state.tour];
+    const [x, y] = leg[leg.length - 1];
+    view.focusPoint(x, y, state.tour === 0 ? 2.6 : 2.2);
+    moveProtein(state.tour, source === "tour" && state.tour === prevStop + 1);
+  } else {
+    view.setSelected(state.selected, { focus: true });
+    hideProtein();
+  }
   syncList();
   renderPanel();
-  const p = PART_BY_ID[state.selected];
-  announce(`Tour stop ${state.tour + 1} of ${TOUR.length}: ${p.name}.`);
+  const step = steps[state.tour];
+  announce(state.tourKind === "protein"
+    ? `Follow a protein, stop ${state.tour + 1} of ${steps.length}: ${step.title}. ${step.text}`
+    : `Tour stop ${state.tour + 1} of ${steps.length}: ${PART_BY_ID[state.selected].name}.`);
   if (source === "list") revealStage();
 }
+function tourChooser() {
+  const btn = (kind, text) =>
+    `<button type="button" class="tl-btn tl-btn--sm ${state.tourKind === kind ? "tl-btn--primary" : "tl-btn--secondary"}" data-act="tour-kind" data-kind="${kind}" aria-pressed="${state.tourKind === kind}">${text}</button>`;
+  return `<div class="tour-choice" role="group" aria-label="Choose a tour">${btn("parts", "Parts of the cell")}${btn("protein", "Follow a protein")}</div>`;
+}
 function renderTour() {
+  const steps = tourSteps();
   if (state.tourDone) {
+    const protein = state.tourKind === "protein";
     panel.innerHTML = `
+      ${tourChooser()}
       <p class="panel__eyebrow">Tour complete</p>
-      <h2 class="panel__title" id="panel-title">That's the whole cell</h2>
-      <p class="panel__job">You visited all 10 parts. Want to see how much you remember? Try the find-it challenge.</p>
+      <h2 class="panel__title" id="panel-title">${protein ? "From instructions to outside the cell" : "That's the whole cell"}</h2>
+      <p class="panel__job">${protein
+        ? "You followed a protein from the nucleus, to a ribosome, through the ER and the Golgi, and out of the cell. Many parts work together to make one protein."
+        : "You visited all 10 parts. Want to see how much you remember? Try the find-it challenge."}</p>
       <div class="tl-btn-group panel__actions">
         <button type="button" class="tl-btn tl-btn--primary" data-act="start-challenge">Start the challenge${icon("right")}</button>
-        <button type="button" class="tl-btn tl-btn--secondary" data-act="restart-tour">Take the tour again</button>
+        <button type="button" class="tl-btn tl-btn--secondary" data-act="restart-tour">Take this tour again</button>
       </div>`;
     return;
   }
-  const step = TOUR[state.tour], p = PART_BY_ID[step.id];
-  const last = state.tour === TOUR.length - 1;
-  panel.innerHTML = `
-    <p class="panel__eyebrow">Tour stop ${state.tour + 1} of ${TOUR.length}</p>
-    <div class="tour-progress" aria-hidden="true">${TOUR.map((_, k) => `<span class="${k <= state.tour ? "is-done" : ""}"></span>`).join("")}</div>
-    <h2 class="panel__title" id="panel-title"><span class="panel__num" aria-hidden="true">${p.number}</span>${esc(p.name)}</h2>
-    <p class="panel__lead">${esc(step.lead)}</p>
-    ${partBody(p)}
+  const last = state.tour === steps.length - 1;
+  const sheet = sheetActive();
+  const progress = `<div class="tour-progress" aria-hidden="true">${steps.map((_, k) => `<span class="${k <= state.tour ? "is-done" : ""}"></span>`).join("")}</div>`;
+  const nav = `
     <div class="panel__nav">
       <button type="button" class="tl-btn tl-btn--secondary" data-act="tour-back" ${state.tour === 0 ? "disabled" : ""}>${icon("left")}Back</button>
       <button type="button" class="tl-btn tl-btn--primary" data-act="tour-next">${last ? "Finish the tour" : "Next"}${icon("right")}</button>
     </div>`;
+  if (state.tourKind === "protein") {
+    const step = steps[state.tour], p = PART_BY_ID[step.id];
+    panel.innerHTML = `
+      ${sheet ? sheetHead("End the tour") : ""}
+      ${tourChooser()}
+      <p class="panel__eyebrow">Follow a protein · stop ${state.tour + 1} of ${steps.length}</p>
+      ${progress}
+      <h2 class="panel__title" id="panel-title">${esc(step.title)}</h2>
+      <p class="panel__lead">${esc(step.text)}</p>
+      ${animalShapeNote()}
+      <p class="panel__where"><span class="panel__num" aria-hidden="true">${p.number}</span><span>Where: <strong>${esc(p.name)}</strong>. ${esc(p.job)}</span></p>
+      ${nav}`;
+    return;
+  }
+  const step = steps[state.tour], p = PART_BY_ID[step.id];
+  panel.innerHTML = `
+    ${sheet ? sheetHead("End the tour") : ""}
+    ${tourChooser()}
+    <p class="panel__eyebrow">Tour stop ${state.tour + 1} of ${steps.length}</p>
+    ${progress}
+    <h2 class="panel__title" id="panel-title"><span class="panel__num" aria-hidden="true">${p.number}</span>${esc(p.name)}</h2>
+    <p class="panel__lead">${esc(step.lead)}</p>
+    ${animalShapeNote()}
+    ${partBody(p)}
+    ${nav}`;
 }
+
+// The moving marker for "Follow a protein". It is an HTML label placed over
+// the model, so it reads clearly at any zoom; its trip along each leg takes
+// --duration-protein (0 under reduced motion, so it simply jumps).
+const protein = document.createElement("div");
+protein.className = "protein";
+protein.setAttribute("aria-hidden", "true");
+protein.hidden = true;
+protein.innerHTML = `<span class="protein__dot"></span><span class="protein__label"></span>`;
+stage.append(protein);
+const trip = { leg: 0, t: 1, raf: 0, t0: 0 };
+function pointOnLeg(leg, t) {
+  const pts = PROTEIN_LEGS[leg];
+  if (pts.length === 1 || t >= 1) return pts[pts.length - 1];
+  const lens = [];
+  let total = 0;
+  for (let k = 1; k < pts.length; k++) { const d = Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]); lens.push(d); total += d; }
+  let want = t * total;
+  for (let k = 1; k < pts.length; k++) {
+    if (want <= lens[k - 1]) {
+      const f = want / lens[k - 1];
+      return [pts[k - 1][0] + (pts[k][0] - pts[k - 1][0]) * f, pts[k - 1][1] + (pts[k][1] - pts[k - 1][1]) * f];
+    }
+    want -= lens[k - 1];
+  }
+  return pts[pts.length - 1];
+}
+function placeProtein() {
+  if (protein.hidden) return;
+  const ease = (t) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
+  const [x, y] = pointOnLeg(trip.leg, ease(trip.t));
+  const p = view.project(x, y, 0);
+  protein.style.visibility = p.visible ? "" : "hidden";
+  protein.style.transform = `translate(${p.x}px, ${p.y}px)`;
+}
+function moveProtein(leg, animate) {
+  protein.hidden = false;
+  protein.querySelector(".protein__label").textContent = PROTEIN_TOUR[leg].carrier;
+  protein.classList.toggle("is-instructions", PROTEIN_TOUR[leg].carrier === "Instructions");
+  cancelAnimationFrame(trip.raf);
+  trip.leg = leg;
+  const ms = readDuration("--duration-protein");
+  trip.t = animate && ms > 0 ? 0 : 1;
+  trip.t0 = performance.now();
+  const step = (now) => {
+    trip.t = Math.min(1, (now - trip.t0) / ms);
+    placeProtein();
+    if (trip.t < 1) trip.raf = requestAnimationFrame(step);
+  };
+  placeProtein();
+  if (trip.t < 1) trip.raf = requestAnimationFrame(step);
+}
+function hideProtein() {
+  cancelAnimationFrame(trip.raf);
+  protein.hidden = true;
+}
+window.addEventListener("resize", () => placeProtein());
 
 // ---------- Find-it challenge ---------------------------------------------------------------
 function newQuiz() {
-  return { i: 0, picked: null, checked: false, correct: false, firstTry: true, score: 0, done: false };
+  return { i: 0, picked: null, checked: false, correct: false, firstTry: true, score: 0, done: false, revealed: new Set(), message: null };
 }
 function pickAnswer(id, source) {
   const q = state.quiz;
@@ -276,15 +498,42 @@ function pickAnswer(id, source) {
   }
   if (q.checked) { q.checked = false; }
   q.picked = id;
+  q.message = null;
   state.selected = id;
   view.setSelected(id, { focus: false });
   syncList();
-  renderQuiz();
-  const input = panel.querySelector(`input[value="${id}"]`);
-  if (source === "list" || source === "model") {
-    announce(`You picked ${PART_BY_ID[id].name}. Choose Check answer when you're ready.`);
+  if (source === "radio") {
+    // keep the radios in place so arrow keys keep working; just update the feedback
+    updateQuizFeedback();
+    return;
   }
-  if (source === "radio") input?.focus();
+  renderQuiz();
+  announce(`You picked ${label(id).replace(/^(\d+)\. /, "")}. Choose Check answer when you're ready.`);
+}
+function quizFeedback() {
+  const q = state.quiz, item = QUESTIONS[q.i];
+  const next = `<button type="button" class="tl-btn tl-btn--primary" data-act="quiz-next">${q.i === QUESTIONS.length - 1 ? "See your score" : "Next question"}${icon("right")}</button>`;
+  if (q.message) return `<p class="tl-quiz__feedback tl-quiz__feedback--incorrect"><strong>${icon("x")}${esc(q.message)}</strong> Choose one in the model or in the list.</p>`;
+  if (!q.checked) return "";
+  const n = PART_BY_ID[q.picked].number;
+  if (q.correct) {
+    const p = PART_BY_ID[item.answer];
+    return `<p class="tl-quiz__feedback"><strong>${icon("check")}Correct.</strong> Part ${n} shows the ${esc(p.name.toLowerCase().replace("(er)", "(ER)"))}. ${esc(item.why)}</p>
+      <div class="quiz__next">${next}</div>`;
+  }
+  // Don't name or describe the wrong pick: that would give away another answer.
+  return `<p class="tl-quiz__feedback tl-quiz__feedback--incorrect"><strong>${icon("x")}Not quite.</strong> Part ${n} isn't the part that ${esc(item.task)}. ${esc(item.hint)}</p>
+    <div class="quiz__next"><button type="button" class="tl-btn tl-btn--secondary tl-btn--sm" data-act="quiz-next">${q.i === QUESTIONS.length - 1 ? "See your score" : "Skip to the next question"}</button></div>`;
+}
+function updateQuizFeedback() {
+  const box = panel.querySelector("#quiz-feedback");
+  if (box) box.innerHTML = quizFeedback();
+  for (const lab of panel.querySelectorAll(".quiz__option")) {
+    const input = lab.querySelector("input");
+    const isPicked = input.value === state.quiz.picked;
+    if (!state.quiz.checked) { lab.classList.remove("is-correct", "is-incorrect"); lab.querySelector(".tl-quiz__status")?.remove(); }
+    input.checked = isPicked;
+  }
 }
 function renderQuiz() {
   const q = state.quiz;
@@ -300,47 +549,49 @@ function renderQuiz() {
     return;
   }
   const item = QUESTIONS[q.i];
-  const picked = q.picked && PART_BY_ID[q.picked];
-  let feedback = "";
-  if (q.checked) {
-    feedback = q.correct
-      ? `<p class="tl-quiz__feedback" id="quiz-feedback"><strong>${icon("check")}Correct.</strong> ${esc(item.why)}</p>`
-      : `<p class="tl-quiz__feedback tl-quiz__feedback--incorrect" id="quiz-feedback"><strong>${icon("x")}Not quite.</strong> You picked the ${esc(picked.name.toLowerCase().replace("(er)", "(ER)"))}: ${esc(picked.short)}. ${esc(item.hint)}</p>`;
-  }
+  // The question and its feedback sit together at the top, so checking an
+  // answer never pushes them out of view. The choices come after.
   panel.innerHTML = `
-    <p class="panel__eyebrow">Question ${q.i + 1} of ${QUESTIONS.length}</p>
     <form class="quiz" data-quiz novalidate>
+      <div class="quiz__top">
+        <p class="panel__eyebrow">Question ${q.i + 1} of ${QUESTIONS.length}</p>
+        <p class="tl-quiz__question" id="panel-title" tabindex="-1">${esc(item.prompt)}</p>
+        <div class="quiz__feedback" id="quiz-feedback" tabindex="-1">${quizFeedback()}</div>
+        ${q.checked && q.correct ? "" : `<div class="quiz__check"><button type="submit" class="tl-btn tl-btn--primary">Check answer</button></div>`}
+      </div>
       <fieldset class="tl-quiz">
-        <legend class="tl-quiz__question" id="panel-title">${esc(item.prompt)}</legend>
-        <p class="quiz__how">Pick it in the model, or choose it here.</p>
+        <legend class="quiz__legend">Choose a numbered part<span class="tl-visually-hidden"> for: ${esc(item.prompt)}</span></legend>
+        <p class="quiz__how">Pick it in the model, or choose it here. Names show once a part is found.</p>
         <div class="quiz__options">
           ${PARTS.map((p) => {
             const isPicked = q.picked === p.id;
             const cls = q.checked && isPicked ? (q.correct ? "is-correct" : "is-incorrect") : "";
             const status = cls ? `<span class="tl-quiz__status">${icon(q.correct ? "check" : "x")}${q.correct ? "Correct" : "Not quite"}</span>` : "";
-            return `<label class="tl-quiz__option quiz__option ${cls}"><input type="radio" name="answer" value="${p.id}" ${isPicked ? "checked" : ""} ${q.checked && q.correct ? "disabled" : ""}><span class="tl-quiz__letter">${p.number}</span><span class="tl-quiz__text">${esc(p.name)}</span>${status}</label>`;
+            const text = named(p.id) ? esc(p.name) : `Part ${p.number}<span class="tl-visually-hidden">: ${esc(p.looks)}</span>`;
+            return `<label class="tl-quiz__option quiz__option ${cls}"><input type="radio" name="answer" value="${p.id}" ${isPicked ? "checked" : ""} ${q.checked && q.correct ? "disabled" : ""}><span class="tl-quiz__letter" aria-hidden="true">${p.number}</span><span class="tl-quiz__text">${text}</span>${status}</label>`;
           }).join("")}
         </div>
       </fieldset>
-      <div aria-live="polite">${feedback}</div>
-      <div class="panel__nav">
-        ${q.checked && q.correct
-          ? `<button type="button" class="tl-btn tl-btn--primary" data-act="quiz-next">${q.i === QUESTIONS.length - 1 ? "See your score" : "Next question"}${icon("right")}</button>`
-          : `<button type="submit" class="tl-btn tl-btn--primary">Check answer</button>
-             ${q.checked ? `<button type="button" class="tl-btn tl-btn--secondary" data-act="quiz-next">${q.i === QUESTIONS.length - 1 ? "See your score" : "Skip to the next question"}</button>` : ""}`}
-      </div>
     </form>`;
   const form = panel.querySelector("form");
   form.addEventListener("change", (e) => { if (e.target.name === "answer") pickAnswer(e.target.value, "radio"); });
   form.addEventListener("submit", (e) => { e.preventDefault(); checkAnswer(); });
 }
+// Bring the question and feedback into view without jumping the page.
+function showQuizTop(focusEl) {
+  focusEl?.focus({ preventScroll: true });
+  const top = panel.querySelector(".quiz__top");
+  if (!top) return;
+  const r = top.getBoundingClientRect();
+  const room = window.innerHeight - (parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--sheet-space")) || 0);
+  if (r.top < 0 || r.bottom > room) top.scrollIntoView({ block: "nearest", behavior: prefersReducedMotion() ? "auto" : "smooth" });
+}
 function checkAnswer() {
   const q = state.quiz;
   if (!q.picked) {
-    const fb = document.createElement("p");
-    fb.className = "tl-quiz__feedback tl-quiz__feedback--incorrect";
-    fb.innerHTML = `<strong>${icon("x")}Pick a part first.</strong> Choose one in the model or in the list.`;
-    panel.querySelector("[aria-live]").replaceChildren(fb);
+    q.message = "Pick a part first.";
+    updateQuizFeedback();
+    showQuizTop(panel.querySelector("#quiz-feedback"));
     return;
   }
   const item = QUESTIONS[q.i];
@@ -348,26 +599,45 @@ function checkAnswer() {
   q.correct = q.picked === item.answer;
   if (q.correct && q.firstTry) q.score++;
   if (!q.correct) q.firstTry = false;
-  if (q.correct) view.setSelected(item.answer, { focus: true });
+  if (q.correct) { q.revealed.add(item.answer); view.setSelected(item.answer, { focus: true }); }
+  syncList();
   renderQuiz();
-  panel.querySelector(q.correct ? "[data-act='quiz-next']" : "input:checked")?.focus();
+  // Focus lands on the Next button (correct) or the feedback itself, which a
+  // screen reader then reads; announce the correct feedback as well.
+  if (q.correct) announce(panel.querySelector("#quiz-feedback .tl-quiz__feedback").textContent.trim());
+  showQuizTop(q.correct ? panel.querySelector("[data-act='quiz-next']") : panel.querySelector("#quiz-feedback"));
 }
 function nextQuestion() {
   const q = state.quiz;
   if (q.i >= QUESTIONS.length - 1) { q.done = true; announce(`Challenge complete. You found ${q.score} of ${QUESTIONS.length} on the first try.`); }
-  else Object.assign(q, { i: q.i + 1, picked: null, checked: false, correct: false, firstTry: true });
+  else Object.assign(q, { i: q.i + 1, picked: null, checked: false, correct: false, firstTry: true, message: null });
   state.selected = null;
   view.setSelected(null, { focus: true });
   syncList();
   renderQuiz();
-  panel.querySelector(".panel__title, legend, h2")?.setAttribute("tabindex", "-1");
-  panel.querySelector(".panel__title, legend")?.focus();
+  if (q.done) { syncChallengeLocks(); syncList(); }
+  const h = panel.querySelector("#panel-title");
+  h?.setAttribute("tabindex", "-1");
+  if (q.done) h?.focus({ preventScroll: true }); else showQuizTop(h);
 }
 
 // ---------- Modes ---------------------------------------------------------------------------
 const modeButtons = [...document.querySelectorAll(".modes__btn")];
-function setMode(mode, { focusPanel = false } = {}) {
+// "Compare with an animal cell" would fade the three plant-only parts and so
+// hint at answers, so it pauses during the challenge.
+function syncChallengeLocks() {
+  const lock = hidingNames();
+  const t = $("#toggle-compare");
+  if (lock && t.checked) { t.checked = false; setCompare(false, { quiet: true }); }
+  t.disabled = lock;
+  t.closest("label").classList.toggle("is-disabled", lock);
+  $("#compare-lock").hidden = !lock;
+}
+function setMode(mode, { focusPanel = false, tourKind } = {}) {
   state.mode = mode;
+  if (tourKind) state.tourKind = tourKind;
+  sheetExpanded = false;
+  if (mode !== "tour") hideProtein();
   for (const b of modeButtons) {
     const on = b.dataset.mode === mode;
     b.setAttribute("aria-pressed", String(on));
@@ -379,17 +649,20 @@ function setMode(mode, { focusPanel = false } = {}) {
     goTour(0);
   } else if (mode === "challenge") {
     state.quiz = newQuiz();
+    syncChallengeLocks();
     state.selected = null;
     view.setSelected(null, { focus: true });
     syncList();
     renderPanel();
-    announce(`Find-it challenge. Question 1 of ${QUESTIONS.length}: ${QUESTIONS[0].prompt}`);
+    announce(`Find-it challenge. Question 1 of ${QUESTIONS.length}: ${QUESTIONS[0].prompt} Parts go by number until you find them.`);
   } else {
     state.selected = null;
     view.setSelected(null, { focus: true });
     syncList();
     renderPanel();
   }
+  if (mode !== "challenge") syncChallengeLocks();
+  syncList();
   if (focusPanel) {
     const h = panel.querySelector("#panel-title");
     h?.setAttribute("tabindex", "-1");
@@ -402,29 +675,44 @@ panel.addEventListener("click", (e) => {
   const b = e.target.closest("[data-act]");
   if (!b) return;
   const act = b.dataset.act;
-  if (act === "part") { select(b.dataset.part, "panel"); focusSame(act, b); }
+  if (act === "part") { select(b.dataset.part, "panel"); focusSame(act, b); if (sheetActive()) panel.scrollTop = 0; }
   else if (act === "clear") { select(null, "panel"); panel.querySelector("#panel-title")?.setAttribute("tabindex", "-1"); panel.querySelector("#panel-title")?.focus(); }
-  else if (act === "start-tour") setMode("tour", { focusPanel: true });
+  else if (act === "start-tour") setMode("tour", { focusPanel: true, tourKind: "parts" });
+  else if (act === "start-protein") setMode("tour", { focusPanel: true, tourKind: "protein" });
   else if (act === "restart-tour") setMode("tour", { focusPanel: true });
+  else if (act === "tour-kind") {
+    state.tourKind = b.dataset.kind;
+    goTour(0);
+    panel.querySelector(`[data-act="tour-kind"][data-kind="${state.tourKind}"]`)?.focus();
+  } else if (act === "sheet-toggle") {
+    sheetExpanded = !sheetExpanded;
+    renderPanel();
+    panel.querySelector("[data-act='sheet-toggle']")?.focus();
+  } else if (act === "sheet-close") {
+    if (state.mode === "tour") setMode("explore");
+    else select(null, "panel");
+    $("#parts-title").focus({ preventScroll: true });
+  }
   else if (act === "start-challenge") setMode("challenge", { focusPanel: true });
   else if (act === "tour-next") {
-    if (state.tour === TOUR.length - 1) {
+    if (state.tour === tourSteps().length - 1) {
       state.tourDone = true;
       state.selected = null;
+      hideProtein();
       view.setSelected(null, { focus: true });
       syncList();
       renderPanel();
       announce("Tour complete.");
       panel.querySelector("[data-act='start-challenge']")?.focus();
-    } else { goTour(state.tour + 1); panel.querySelector("[data-act='tour-next']")?.focus(); }
-  } else if (act === "tour-back") { goTour(state.tour - 1); (panel.querySelector("[data-act='tour-back']:not([disabled])") || panel.querySelector("[data-act='tour-next']"))?.focus(); }
+    } else { goTour(state.tour + 1); panel.querySelector("[data-act='tour-next']")?.focus({ preventScroll: true }); }
+  } else if (act === "tour-back") { goTour(state.tour - 1); (panel.querySelector("[data-act='tour-back']:not([disabled])") || panel.querySelector("[data-act='tour-next']"))?.focus({ preventScroll: true }); }
   else if (act === "quiz-next") nextQuestion();
 });
 // After re-rendering, keep focus on the matching Previous/Next button.
 function focusSame(act, b) {
   const label = b.textContent.trim();
   const again = [...panel.querySelectorAll(`[data-act="${act}"]`)].find((x) => x.textContent.trim() === label);
-  again?.focus();
+  again?.focus({ preventScroll: true });
 }
 
 document.addEventListener("keydown", (e) => {
@@ -433,15 +721,17 @@ document.addEventListener("keydown", (e) => {
 });
 
 // ---------- Toggles ------------------------------------------------------------------------
-$("#toggle-compare").addEventListener("change", (e) => {
-  state.compare = e.target.checked;
-  view.setCompare(state.compare);
-  $("#compare-note").hidden = !state.compare;
+function setCompare(on, { quiet = false } = {}) {
+  state.compare = on;
+  view.setCompare(on);
+  $("#compare-note").hidden = !on;
   syncList();
-  announce(state.compare
-    ? "Comparing with an animal cell. The cell wall, chloroplasts, and large central vacuole are faded out, because animal cells don't have them."
+  if (state.mode !== "challenge") renderPanel();
+  if (!quiet) announce(on
+    ? "Comparing with an animal cell. The cell wall, chloroplasts, and large central vacuole are faded out, because animal cells don't have them. The cell eases into a rounder shape, because nothing stiff holds it in a box."
     : "Showing the whole plant cell again.");
-});
+}
+$("#toggle-compare").addEventListener("change", (e) => setCompare(e.target.checked));
 function setLowPower(on) {
   state.lowPower = on;
   $("#toggle-lowpower").checked = on;
@@ -452,6 +742,7 @@ $("#toggle-lowpower").checked = state.lowPower;
 $("#toggle-lowpower").addEventListener("change", (e) => setLowPower(e.target.checked));
 $("#toggle-flat").addEventListener("change", (e) => {
   state.flat = e.target.checked;
+  if (state.flat && notice.parentElement === stage) notice.hidden = true; // the low power note is about the 3D model
   useView();
   announce(state.flat ? "Showing the flat diagram." : "Showing the 3D model.");
 });
@@ -471,6 +762,6 @@ $("#stage-tools").addEventListener("click", (e) => {
 $("#sources-list").innerHTML = SOURCES.map((s) => `<li><a href="${s.url}">${esc(s.title)}</a>. ${esc(s.by)}</li>`).join("");
 
 // ---------- Start -----------------------------------------------------------------------------
-useView();
 syncList();
 renderPanel();
+ready.then(() => useView());

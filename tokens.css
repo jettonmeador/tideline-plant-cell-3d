@@ -13,7 +13,9 @@
    - Full pairing table lives in the style guide (index.html#color).
    ========================================================================== */
 
-@import url("https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,400;1,9..144,500&family=Inter:wght@400;500;600&display=swap");
+/* PROJECT CHANGE: the brand fonts are self-hosted in fonts/ (same families,
+   Latin subset) instead of loading from fonts.googleapis.com. */
+@import url("fonts/fonts.css");
 
 :root {
   /* ---------- Brand colors ---------------------------------------------- */
@@ -213,16 +215,26 @@
   --app-stage-height-phone: 62svh; /* 3D stage on phones, leaves the list in reach */
   --app-marker-size: 1.75rem;      /* numbered pins on the model (decorative, the list is the control) */
   --app-swatch-size: 0.75rem;      /* color key square in the parts list */
+  --app-sheet-height: 48svh;       /* phone info card (bottom sheet), short */
+  --app-sheet-height-full: 82svh;  /* phone info card after "Show more" */
+  --app-protein-size: 1.125rem;    /* moving dot in "Follow a protein" */
+  --z-sheet: 20;                   /* phone bottom sheet above the page */
+  --ws-diagram-width: 34rem;       /* worksheet diagram on screen and paper */
+  --ws-line-short: 8rem;           /* worksheet write-in lines */
+  --ws-line: 14rem;
+  --ws-box-size: 1.25rem;          /* worksheet check box */
 
   /* See-through states for parts (graphics only, never text) */
   --opacity-faded: 0.12;           /* parts animal cells don't have, in "Compare with an animal cell" */
   --opacity-faded-key: 0.35;       /* their numbered pins and color keys */
-  --opacity-dimmed: 0.4;           /* other parts while one part is in focus (2D diagram) */
+  --opacity-dimmed: 0.25;          /* other parts while one part is in focus (2D diagram) */
 
   /* Motion for the model. All drop to 0 under reduced motion. */
   --duration-camera: 1100ms;       /* camera glide to a part */
   --duration-fade: 500ms;          /* parts fading for "Compare with an animal cell" and focus */
   --duration-idle: 6s;             /* one cycle of the gentle idle drift (only when motion is allowed) */
+  --duration-morph: 1400ms;        /* plant box easing into the rounder animal shape */
+  --duration-protein: 2400ms;      /* one leg of the "Follow a protein" marker's trip */
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -233,5 +245,7 @@
     --duration-camera: 0ms;
     --duration-fade: 0ms;
     --duration-idle: 0ms;
+    --duration-morph: 0ms;
+    --duration-protein: 0ms;
   }
 }

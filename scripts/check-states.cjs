@@ -13,6 +13,7 @@ const URL = "file://" + path.join(ROOT, "index.html");
 const axeSource = fs.readFileSync(require.resolve("axe-core/axe.min.js"), "utf8");
 const TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 let failures = 0;
+const ready = (page) => page.waitForSelector(".stage:not(.is-loading) :is(canvas, .stage__diagram svg)", { state: "attached" });
 const result = (ok, label, extra = "") => { if (!ok) failures++; console.log(`  ${ok ? "pass" : "FAIL"}  ${label}${extra ? "  " + extra : ""}`); };
 
 async function axe(page, label) {
@@ -22,6 +23,14 @@ async function axe(page, label) {
 }
 
 (async () => {
+  // Layout: no chloroplast or mitochondrion sits in, or right behind, the
+  // see-through vacuole, so nothing looks as if it is inside it.
+  {
+    console.log("Layout checks");
+    const L = await import(require("url").pathToFileURL(path.join(ROOT, "src/layout.js")).href);
+    const bad = [...L.CHLOROPLASTS, ...L.MITOCHONDRIA].filter((c) => L.insideVacuole3D(c.x, c.y, c.z, 0.35) || (c.z < -0.6 && L.overVacuole(c.x, c.y, 0.6)));
+    result(bad.length === 0, "layout: chloroplasts and mitochondria stay out of the vacuole", bad.map((c) => `(${c.x}, ${c.y}, ${c.z})`).join(" "));
+  }
   const browser = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
   console.log("State checks");
   for (const width of [1366, 320]) {
@@ -31,6 +40,7 @@ async function axe(page, label) {
       const errors = [];
       page.on("pageerror", (e) => errors.push(e.message));
       await page.goto(URL + (flat ? "?view=2d" : ""), { waitUntil: "networkidle" });
+      await ready(page);
       const tag = `${width}px ${flat ? "2D" : "3D"}`;
       const overflow = async (s) => {
         const o = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
@@ -39,19 +49,63 @@ async function axe(page, label) {
       await page.click('.part-btn[data-part="vacuole"]');
       await page.waitForTimeout(300);
       await axe(page, `${tag} part selected`); await overflow("part selected");
+      if (width < 600) {
+        const sheet = await page.evaluate(() => { const p = document.querySelector("#panel"); const r = p.getBoundingClientRect(); return { on: p.classList.contains("is-sheet"), pos: getComputedStyle(p).position, h: r.height / innerHeight }; });
+        result(sheet.on && sheet.pos === "fixed" && sheet.h < 0.6, `${tag} part card is a bottom sheet that leaves the model in view`, JSON.stringify(sheet));
+        await page.click('[data-act="sheet-toggle"]');
+        result((await page.getAttribute('[data-act="sheet-toggle"]', "aria-expanded")) === "true", `${tag} sheet Show more sets aria-expanded`);
+        await axe(page, `${tag} sheet expanded`);
+      }
+      const pinAt = () => page.evaluate(() => {
+        const v = document.querySelector(".stage__pins .stage__pin:nth-child(3), .d2-pin[data-part=nucleus]");
+        return v ? (v.getAttribute("transform") || v.style.transform) : "";
+      });
+      const before = await pinAt();
       await page.check("#toggle-compare");
+      await page.waitForTimeout(1700);
       await axe(page, `${tag} compare on`); await overflow("compare");
+      result(await page.locator(".panel__shape").count() === 1, `${tag} compare: panel says why the cell is rounder`);
+      result(before !== (await pinAt()), `${tag} compare: the cell eases into a rounder shape (nucleus moves)`);
       await page.uncheck("#toggle-compare");
       await page.click('[data-mode="tour"]');
+      await page.waitForTimeout(400); // let the mode buttons finish their color transition before axe measures contrast
       await axe(page, `${tag} tour`); await overflow("tour");
       for (let i = 0; i < 10; i++) await page.click('[data-act="tour-next"]');
       await axe(page, `${tag} tour finished`);
+      // Follow a protein
+      if (await page.locator('[data-act="sheet-toggle"][aria-expanded="false"]').count()) await page.click('[data-act="sheet-toggle"]'); // phone: the tour choice is under Show more
+      await page.click('[data-act="tour-kind"][data-kind="protein"]');
+      for (let i = 0; i < 5; i++) await page.click('[data-act="tour-next"]');
+      const marker = await page.evaluate(() => { const m = document.querySelector(".protein"); return { shown: !m.hidden, text: m.textContent }; });
+      result(marker.shown && /Protein/.test(marker.text), `${tag} follow a protein: marker reaches the last stop`, JSON.stringify(marker));
+      await axe(page, `${tag} follow a protein`);
+      await page.click('[data-act="tour-next"]');
       await page.click('[data-act="start-challenge"]');
+      // Names stay hidden during the challenge.
+      const names = (await page.evaluate(() => document.querySelector("#parts-list").textContent + document.querySelector("#panel").textContent));
+      const leaked = ["Cell wall", "Nucleus", "Chloroplast", "Mitochondria", "vacuole", "Ribosomes", "Golgi", "Endoplasmic", "Cytoplasm", "Cell membrane"].filter((n) => names.includes(n));
+      result(leaked.length === 0, `${tag} challenge: list and answers show numbers, not names`, leaked.join(", "));
+      if (!flat) {
+        await page.waitForTimeout(1500); // camera glides back to the whole cell
+        const pin = page.locator(".stage__pin", { hasText: /^3$/ });
+        const bb = await pin.boundingBox();
+        if (!bb) result(false, `${tag} challenge: pin 3 should be on screen for the hover check`);
+        else {
+          await page.mouse.move(bb.x + bb.width / 2 + 6, bb.y + bb.height / 2 + 6);
+          await page.waitForTimeout(200);
+          const tip = await page.locator(".stage__tip").textContent();
+          result(!/[a-z]{4,}/i.test(tip.replace(/^Part/, "")), `${tag} challenge: hover label shows a number only`, tip);
+        }
+      }
       await page.check('input[value="golgi"]');
+      if (width < 600) await page.locator(".quiz__top").evaluate((e) => e.scrollIntoView({ block: "end" }));
       await page.click('.quiz button[type="submit"]');
+      await page.waitForTimeout(500);
       await axe(page, `${tag} challenge, not quite`); await overflow("challenge");
       const nq = await page.locator(".tl-quiz__feedback--incorrect").innerText();
-      result(/Not quite/.test(nq) && /picked the golgi/i.test(nq), `${tag} "Not quite" feedback has icon, words, and a reason`);
+      result(/Not quite/.test(nq) && /Part 10 isn't the part that/.test(nq) && !/golgi/i.test(nq), `${tag} "Not quite" feedback has icon, words, and a reason, and doesn't name the pick`, nq);
+      const inView = await page.evaluate(() => { const r = document.querySelector("#quiz-feedback").getBoundingClientRect(); const q = document.querySelector(".quiz__top .tl-quiz__question").getBoundingClientRect(); return q.top >= -1 && r.bottom <= innerHeight + 1; });
+      result(inView, `${tag} Check answer keeps the question and feedback in view`);
       // answer all six correctly
       const answers = ["chloroplast", "nucleus", "mitochondria", "wall", "vacuole", "golgi"];
       for (let i = 0; i < answers.length; i++) {
@@ -59,6 +113,10 @@ async function axe(page, label) {
         await page.click('.quiz button[type="submit"]');
         const ok = await page.locator(".tl-quiz__feedback").first().innerText();
         if (!/^.?Correct/.test(ok.trim())) result(false, `${tag} question ${i + 1} should be correct`, ok);
+        if (i === 0) {
+          const shown = await page.locator('.part-btn[data-part="chloroplast"] .part-btn__name').textContent();
+          result(/Chloroplasts/.test(shown), `${tag} challenge: a part's name shows once it is answered`, shown);
+        }
         await page.click('[data-act="quiz-next"]');
       }
       const score = await page.locator("#panel-title").innerText();
@@ -74,6 +132,7 @@ async function axe(page, label) {
     const ctx = await browser.newContext({ viewport: { width: 1366, height: 768 }, reducedMotion: "reduce" });
     const page = await ctx.newPage();
     await page.goto(URL, { waitUntil: "networkidle" });
+    await ready(page);
     const dur = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--duration-camera").trim());
     result(dur === "0ms", "reduced motion: camera glide token is 0ms", dur);
     // Tab from the start to the first part button.

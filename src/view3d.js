@@ -10,16 +10,7 @@ import { readToken, readDuration } from "./tokens.js";
 
 const CUT_Z = 0.003; // caps sit just in front of the cut so they never flicker
 
-export function webglAvailable() {
-  try {
-    const c = document.createElement("canvas");
-    return !!(window.WebGLRenderingContext && (c.getContext("webgl2") || c.getContext("webgl")));
-  } catch {
-    return false;
-  }
-}
-
-export function createView3D(stage, { onHover, onPick, onSlow }) {
+export function createView3D(stage, { onHover, onPick, onSlow, onFrame }) {
   // ---------- Renderer, scene, camera -------------------------------------
   const canvas = document.createElement("canvas");
   canvas.className = "stage__canvas";
@@ -149,8 +140,9 @@ export function createView3D(stage, { onHover, onPick, onSlow }) {
   const memSide = mat("membrane", "--cell-membrane", { opacity: 0.16, side: THREE.DoubleSide, roughness: 0.35 });
   const memCut = mat("membrane", "--cell-membrane", { opacity: 0.9, roughness: 0.5 });
   const memBack = mat("membrane", "--cell-membrane", { opacity: 0.08, roughness: 0.35 });
-  cell.add(mesh("membrane", extrude(ringShape(mw, mh, mr, L.MEMBRANE), L.DEPTH, -L.DEPTH), [memCut, memSide]));
-  cell.add(mesh("membrane", extrude(roundedRect(mw, mh, mr), L.MEMBRANE, -L.DEPTH), [memBack, memBack]));
+  const memRing = mesh("membrane", extrude(ringShape(mw, mh, mr, L.MEMBRANE), L.DEPTH, -L.DEPTH), [memCut, memSide]);
+  const memPlate = mesh("membrane", extrude(roundedRect(mw, mh, mr), L.MEMBRANE, -L.DEPTH), [memBack, memBack]);
+  cell.add(memRing, memPlate);
 
   // ---------- 4. Cytoplasm (see-through jelly) ------------------------------
   const cytoDepth = L.DEPTH - L.MEMBRANE;
@@ -164,7 +156,23 @@ export function createView3D(stage, { onHover, onPick, onSlow }) {
   cytoMesh.renderOrder = 2;
   cell.add(cytoMesh);
 
+  // "Compare with an animal cell" eases the membrane and cytoplasm from the
+  // plant's box into a rounder shape. Each shape gets one morph target: its
+  // outline pushed onto the rounder curve (see morphXY in layout.js).
+  const morphMeshes = [memRing, memPlate, lining, cytoMesh];
+  for (const m of morphMeshes) {
+    const pos = m.geometry.attributes.position;
+    const target = new Float32Array(pos.array.length);
+    for (let i = 0; i < pos.count; i++) {
+      const [x, y] = L.morphXY(pos.getX(i), pos.getY(i), 1);
+      target[i * 3] = x; target[i * 3 + 1] = y; target[i * 3 + 2] = pos.getZ(i);
+    }
+    m.geometry.morphAttributes.position = [new THREE.BufferAttribute(target, 3)];
+    m.updateMorphTargets();
+  }
+
   // Parts that drift gently when motion is allowed.
+  // Every placed part also moves with the animal-cell shape change.
   const drifting = [];
   const drift = (obj, amp = 0.03) => {
     obj.userData.home = obj.position.clone();
@@ -182,7 +190,7 @@ export function createView3D(stage, { onHover, onPick, onSlow }) {
       rim: mat("vacuole", "--cell-outline", { opacity: 0.55, polygonOffset: true, polygonOffsetFactor: -2 }),
     });
   vac.children.forEach((c) => (c.renderOrder = 3));
-  cell.add(vac);
+  cell.add(drift(vac, 0));
 
   // ---------- 3. Nucleus -----------------------------------------------------
   const N = L.NUCLEUS;
@@ -213,6 +221,7 @@ export function createView3D(stage, { onHover, onPick, onSlow }) {
     }
   }
   const granaGeo = mergeGeometries(discs);
+  const chlGroups = [];
   for (const c of L.CHLOROPLASTS) {
     const g = ellipsoid("chloroplast", c, { x: CS.rx, y: CS.ry, z: CS.rz }, chlOuter, { inner: chlInner, rot: c.rot });
     if (c.z + CS.rz > 0) {
@@ -220,6 +229,7 @@ export function createView3D(stage, { onHover, onPick, onSlow }) {
       gr.position.z = -c.z - 0.03;
       g.add(gr);
     }
+    chlGroups.push(g);
     cell.add(drift(g, 0.035));
   }
 
@@ -237,8 +247,10 @@ export function createView3D(stage, { onHover, onPick, onSlow }) {
     folds.push(b);
   }
   const cristaeGeo = mergeGeometries(folds);
+  const mitoGroups = [];
   for (const c of L.MITOCHONDRIA) {
     const g = new THREE.Group();
+    mitoGroups.push(g);
     g.position.set(c.x, c.y, c.z);
     g.rotation.z = c.rot;
     g.add(mesh("mitochondria", mitoGeo, mitoOuter));
@@ -255,6 +267,7 @@ export function createView3D(stage, { onHover, onPick, onSlow }) {
   const er = new THREE.Group();
   er.position.set(N.x, N.y, 0);
   const ribosomeSpots = [];
+  const erArcs = [];
   const rnd = L.seeded(7);
   for (const a of L.ER_ARCS) {
     const arc = a.end - a.start;
@@ -264,6 +277,7 @@ export function createView3D(stage, { onHover, onPick, onSlow }) {
     m.scale.z = SHEET / 0.05;
     m.position.z = -SHEET * 0.75;
     er.add(m);
+    erArcs.push(m);
     // ribosomes along both edges of each sheet (this is what makes it "rough")
     for (let ang = a.start + 0.05; ang < a.end; ang += 0.14) {
       for (const side of [-1, 1]) {
@@ -276,7 +290,8 @@ export function createView3D(stage, { onHover, onPick, onSlow }) {
     const curve = new THREE.CatmullRomCurve3(pts.map(([x, y]) => new THREE.Vector3(x - N.x, y - N.y, -0.05)));
     er.add(mesh("er", new THREE.TubeGeometry(curve, 40, 0.07, 8, false), erMat));
   }
-  cell.add(er);
+  er.userData.follow = { x: L.NUCLEUS.x, y: L.NUCLEUS.y }; // the ER wraps the nucleus, so it moves with it
+  cell.add(drift(er, 0));
 
   // ---------- 10. Golgi apparatus ---------------------------------------------
   const G = L.GOLGI;
@@ -301,15 +316,14 @@ export function createView3D(stage, { onHover, onPick, onSlow }) {
 
   // ---------- 8. Ribosomes (one instanced mesh) --------------------------------
   const rnd2 = L.seeded(42);
-  const insideVacuole = (x, y, z, pad) =>
-    ((x - V.x) / (V.rx + pad)) ** 2 + ((y - V.y) / (V.ry + pad)) ** 2 + ((z - V.z) / (V.rz + pad)) ** 2 < 1;
   const insideNucleus = (x, y, z, pad) => (x - N.x) ** 2 + (y - N.y) ** 2 + (z - N.z) ** 2 < (N.r + pad) ** 2;
   let tries = 0;
   while (ribosomeSpots.length < 330 && tries++ < 4000) {
     const x = (rnd2() - 0.5) * (L.INNER_W - 0.3);
     const y = (rnd2() - 0.5) * (L.INNER_H - 0.3);
     const z = -0.05 - rnd2() * (L.DEPTH - 0.4);
-    if (insideVacuole(x, y, z, 0.12) || insideNucleus(x, y, z, 0.12)) continue;
+    // nothing behind the see-through vacuole, so no dot looks as if it is inside it
+    if (L.overVacuole(x, y, 0.12) || insideNucleus(x, y, z, 0.12)) continue;
     ribosomeSpots.push([x, y, z]);
   }
   const RC = L.RIBOSOME_CLUSTER;
@@ -322,15 +336,18 @@ export function createView3D(stage, { onHover, onPick, onSlow }) {
   ribo.userData.part = "ribosomes";
   reg.ribosomes.meshes.push(ribo);
   const tmp = new THREE.Object3D();
-  ribosomeSpots.forEach(([x, y, z], i) => {
-    tmp.position.set(x, y, z);
-    tmp.updateMatrix();
-    ribo.setMatrixAt(i, tmp.matrix);
-  });
+  function placeRibosomes(m) {
+    ribosomeSpots.forEach(([x, y, z], i) => {
+      const [mx, my] = L.morphXY(x, y, m);
+      tmp.position.set(mx, my, z);
+      tmp.updateMatrix();
+      ribo.setMatrixAt(i, tmp.matrix);
+    });
+    ribo.instanceMatrix.needsUpdate = true;
+    ribo.computeBoundingSphere();
+  }
+  placeRibosomes(0);
   cell.add(ribo);
-
-  // A slight tilt so the cut face catches the light.
-  cell.rotation.x = -0.04;
 
   // ---------- Numbered pins (HTML, decorative: the list is the control) ----------
   const pinLayer = document.createElement("div");
@@ -344,7 +361,7 @@ export function createView3D(stage, { onHover, onPick, onSlow }) {
     el.textContent = p.number;
     el.dataset.part = p.id;
     pinLayer.append(el);
-    pins[p.id] = { el, pos: new THREE.Vector3(L.ANCHORS[p.id].x, L.ANCHORS[p.id].y, L.ANCHORS[p.id].z) };
+    pins[p.id] = { el, home: L.ANCHORS[p.id], pos: new THREE.Vector3() };
   }
 
   const tip = document.createElement("div");
@@ -397,13 +414,58 @@ export function createView3D(stage, { onHover, onPick, onSlow }) {
   }
   controls.addEventListener("start", () => (glide = null));
 
-  const FOCUS = { wall: 0.8, membrane: 0.62, cytoplasm: 0.72, vacuole: 0.62, nucleus: 0.5, chloroplast: 0.36, mitochondria: 0.36, ribosomes: 0.4, er: 0.4, golgi: 0.36 };
-  function focusPart(id) {
-    const a = L.ANCHORS[id];
-    const target = cell.localToWorld(new THREE.Vector3(a.x, a.y, a.z - 0.25));
-    if (id === "wall" || id === "cytoplasm") target.set(a.x * 0.3, a.y * 0.25, -0.9);
-    const dist = homeDistance * FOCUS[id];
-    glideTo(target, target.clone().addScaledVector(HOME_DIR, dist));
+  // Frame a part so it fills about 40% of the view, with the cell around it.
+  // Parts as big as the cell (wall, membrane, cytoplasm, vacuole) use the
+  // whole-cell view. Small parts are framed as if at least MIN_SPAN wide so
+  // there is always some cell around them.
+  const FRACTION = 0.4, MIN_SPAN = 1.3;
+  const WHOLE = new Set(["wall", "membrane", "cytoplasm"]);
+  const box = new THREE.Box3(), tmpBox = new THREE.Box3();
+  function representative(id) {
+    const near = (list) => {
+      const a = L.ANCHORS[id];
+      return list.reduce((best, g) => (g.position.distanceTo(new THREE.Vector3(a.x, a.y, 0)) < best.position.distanceTo(new THREE.Vector3(a.x, a.y, 0)) ? g : best));
+    };
+    if (id === "nucleus") return nuc;
+    if (id === "vacuole") return vac;
+    if (id === "golgi") return golgi;
+    if (id === "chloroplast") return near(chlGroups);
+    if (id === "mitochondria") return near(mitoGroups);
+    return null;
+  }
+  function partBox(id, picked) {
+    box.makeEmpty();
+    if (picked && picked.point && id === "ribosomes") {
+      box.setFromCenterAndSize(picked.point, new THREE.Vector3(0.4, 0.4, 0.1));
+      return box;
+    }
+    if (id === "ribosomes") {
+      const RC = L.RIBOSOME_CLUSTER;
+      const [x, y] = L.morphXY(RC.x, RC.y, morph);
+      return box.setFromCenterAndSize(new THREE.Vector3(x, y, -0.1), new THREE.Vector3(RC.spread * 1.4, RC.spread * 1.2, 0.1));
+    }
+    if (id === "er") { for (const m of erArcs) box.union(tmpBox.setFromObject(m)); return box; }
+    const obj = (picked && picked.obj) || representative(id);
+    return box.setFromObject(obj);
+  }
+  function frameBox(b, { fraction = FRACTION, minSpan = MIN_SPAN } = {}) {
+    const size = b.getSize(new THREE.Vector3()), center = b.getCenter(new THREE.Vector3());
+    const th = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+    const w = Math.max(size.x, minSpan), h = Math.max(size.y, minSpan * 0.75);
+    let d = Math.max(h / fraction / 2 / th, w / fraction / 2 / (th * camera.aspect));
+    d = THREE.MathUtils.clamp(d, controls.minDistance + 0.5, homeDistance);
+    const target = new THREE.Vector3(center.x, center.y, Math.min(-0.25, center.z));
+    // at the whole-cell distance, keep the whole-cell aim so the cell stays centered
+    if (d >= homeDistance - 0.01) target.lerp(HOME_TARGET, 0.6);
+    glideTo(target, target.clone().addScaledVector(HOME_DIR, d));
+  }
+  function focusPart(id, picked) {
+    if (WHOLE.has(id)) return resetView();
+    frameBox(partBox(id, picked));
+  }
+  function focusPoint(x, y, span = 3) {
+    const [mx, my] = L.morphXY(x, y, morph);
+    frameBox(new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(mx, my, -0.2), new THREE.Vector3(span, span * 0.75, 0.1)), { minSpan: 0 });
   }
   function resetView() {
     glideTo(HOME_TARGET, HOME_TARGET.clone().addScaledVector(HOME_DIR, homeDistance));
@@ -443,20 +505,29 @@ export function createView3D(stage, { onHover, onPick, onSlow }) {
   const ndc = new THREE.Vector2();
   const pickables = Object.values(reg).flatMap((r) => r.meshes);
   const LAYER_PARTS = new Set(["cytoplasm", "membrane", "wall"]);
+  // Returns the part the learner sees in front at a screen point, plus the
+  // exact object (which chloroplast, which mitochondrion) and the hit point.
+  // Hits are sorted nearest first. Only the see-through layers (membrane,
+  // cytoplasm) let a click pass through to whatever sits right behind them.
+  const groupOf = (o) => {
+    for (let n = o; n; n = n.parent) if (chlGroups.includes(n) || mitoGroups.includes(n)) return n;
+    return null;
+  };
   function partAt(clientX, clientY) {
     const r = canvas.getBoundingClientRect();
     ndc.set(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
     raycaster.setFromCamera(ndc, camera);
     const hits = raycaster.intersectObjects(pickables, false).filter((h) => h.point.z <= CUT_Z + 0.002 && reg[h.object.userData.part].fade < 0.5);
     if (!hits.length) return null;
+    const out = (h, id = h.object.userData.part) => ({ id, obj: groupOf(h.object), point: h.point.clone() });
     const first = hits[0].object.userData.part;
-    if (first !== "cytoplasm" && first !== "membrane") return first;
-    // The cytoplasm and membrane are see-through: if an organelle sits behind
-    // them along the same line of sight, pick the organelle.
+    if (first !== "cytoplasm" && first !== "membrane") return out(hits[0]);
     const inner = hits.find((h) => !LAYER_PARTS.has(h.object.userData.part));
-    if (inner) return inner.object.userData.part;
-    return first === "membrane" && hits[0].point.z > -0.05 ? "membrane" : "cytoplasm";
+    if (inner) return out(inner);
+    return out(hits[0], first === "membrane" && hits[0].point.z > -0.05 ? "membrane" : "cytoplasm");
   }
+  let lastPick = null;
+  let labeler = (id) => PART_BY_ID[id].number + ". " + PART_BY_ID[id].name;
 
   let hoverId = null, selectedId = null, compare = false, motion = true, active = true;
   let pointer = null, down = null;
@@ -477,8 +548,8 @@ export function createView3D(stage, { onHover, onPick, onSlow }) {
     const quick = performance.now() - down.t < 600;
     down = null;
     if (moved > 7 || !quick) return;
-    const id = partAt(e.clientX, e.clientY);
-    if (id) onPick(id, "model");
+    const hit = partAt(e.clientX, e.clientY);
+    if (hit) { lastPick = hit; onPick(hit.id, "model"); }
   });
   let hoverQueued = false;
   function queueHover() {
@@ -487,12 +558,12 @@ export function createView3D(stage, { onHover, onPick, onSlow }) {
     requestAnimationFrame(() => {
       hoverQueued = false;
       if (!pointer || down) return;
-      const id = partAt(pointer.x, pointer.y);
+      const id = partAt(pointer.x, pointer.y)?.id ?? null;
       canvas.style.cursor = id ? "pointer" : "";
       if (id !== hoverId) { hoverId = id; onHover(id); }
       if (id) {
         const r = stage.getBoundingClientRect();
-        tip.textContent = PART_BY_ID[id].number + ". " + PART_BY_ID[id].name;
+        tip.textContent = labeler(id);
         tip.hidden = false;
         tip.style.transform = `translate(${pointer.x - r.left}px, ${pointer.y - r.top}px)`;
       } else tip.hidden = true;
@@ -537,7 +608,7 @@ export function createView3D(stage, { onHover, onPick, onSlow }) {
   function applyPart(id) {
     const r = reg[id];
     for (const m of r.materials) {
-      m.color.copy(m.userData.base).lerp(paper, r.dim * 0.72);
+      m.color.copy(m.userData.base).lerp(paper, r.dim * 0.8);
       m.emissive.copy(m.userData.base).multiplyScalar(r.hover * 0.32);
       const op = m.userData.opacity * (1 - r.fade * 0.93);
       const shouldBeTransparent = op < 0.999;
@@ -566,7 +637,19 @@ export function createView3D(stage, { onHover, onPick, onSlow }) {
   // Renders only while something is moving: a glide, damping, fades or the
   // idle drift. In low power mode the idle drift stops, so a still model
   // costs nothing.
-  let raf = 0, last = performance.now(), idleUntil = 0;
+  let raf = 0, last = performance.now(), idleUntil = 0, driftDirty = false;
+  let morph = 0, morphTarget = 0;
+  function applyMorph() {
+    const m = ease(morph);
+    for (const mesh of morphMeshes) mesh.morphTargetInfluences[0] = m;
+    placeRibosomes(m);
+    for (const p of PARTS) {
+      const h = pins[p.id].home;
+      const [x, y] = L.morphXY(h.x, h.y, m);
+      pins[p.id].pos.set(x, y, h.z);
+    }
+  }
+  applyMorph();
   const v = new THREE.Vector3();
   const fps = { frames: 0, start: 0, checked: false };
   function wake() {
@@ -605,20 +688,38 @@ export function createView3D(stage, { onHover, onPick, onSlow }) {
       if (changed) { applyPart(p.id); busy = true; }
     }
 
+    // animal-cell shape change
+    let morphMoved = false;
+    if (morph !== morphTarget) {
+      const ms = readDuration("--duration-morph");
+      const d = ms <= 0 ? 1 : (dt * 1000) / ms;
+      morph = morphTarget > morph ? Math.min(morphTarget, morph + d) : Math.max(morphTarget, morph - d);
+      applyMorph();
+      morphMoved = busy = true;
+    }
+
     const idle = motion && !lowPower && readDuration("--duration-idle") > 0;
-    if (idle) {
-      const period = readDuration("--duration-idle") / 1000;
+    if (idle || morphMoved || driftDirty) {
+      const period = Math.max(1, readDuration("--duration-idle")) / 1000;
       const w = (Math.PI * 2) / period;
+      const s = now / 1000;
+      const m = ease(morph);
       for (const o of drifting) {
-        const s = now / 1000;
-        o.position.x = o.userData.home.x + Math.sin(s * w * 0.7 + o.userData.phase) * o.userData.amp;
-        o.position.y = o.userData.home.y + Math.cos(s * w * 0.5 + o.userData.phase) * o.userData.amp;
+        const h = o.userData.home;
+        const f = o.userData.follow || h;
+        const [fx, fy] = L.morphXY(f.x, f.y, m);
+        const hx = h.x + fx - f.x, hy = h.y + fy - f.y;
+        const a = idle ? o.userData.amp : 0;
+        o.position.x = hx + Math.sin(s * w * 0.7 + o.userData.phase) * a;
+        o.position.y = hy + Math.cos(s * w * 0.5 + o.userData.phase) * a;
       }
-      busy = true;
+      driftDirty = idle;
+      if (idle) busy = true;
     }
 
     renderer.render(scene, camera);
     placePins();
+    onFrame?.();
 
     // If the first few seconds run slowly, suggest low power mode.
     if (!fps.checked && !lowPower && idle) {
@@ -656,9 +757,24 @@ export function createView3D(stage, { onHover, onPick, onSlow }) {
     setSelected(id, { focus = true } = {}) {
       selectedId = id;
       setTargets();
-      if (focus) id ? focusPart(id) : resetView();
+      const picked = lastPick && lastPick.id === id ? lastPick : null;
+      lastPick = null;
+      if (focus) id ? focusPart(id, picked) : resetView();
     },
-    setCompare(on) { compare = on; setTargets(); },
+    setCompare(on) { compare = on; morphTarget = on ? 1 : 0; setTargets(); },
+    setLabeler(fn) { labeler = fn; },
+    focusPoint,
+    // Screen position (in stage pixels) of a point given in plant-cell
+    // coordinates; follows the animal-cell shape change.
+    project(x, y, z) {
+      const [mx, my] = L.morphXY(x, y, ease(morph));
+      v.set(mx, my, z);
+      cell.localToWorld(v);
+      v.project(camera);
+      const r = stage.getBoundingClientRect();
+      return { x: ((v.x + 1) / 2) * r.width, y: ((1 - v.y) / 2) * r.height, visible: v.z < 1 && Math.abs(v.x) < 1 && Math.abs(v.y) < 1 };
+    },
+    wake,
     setLowPower(on) { lowPower = on; resize(); wake(); },
     setMotion(on) { motion = on; wake(); },
     setActive(on) { active = on; if (on) { resize(); wake(); } },

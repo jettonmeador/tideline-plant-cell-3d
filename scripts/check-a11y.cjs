@@ -19,6 +19,7 @@ const ROOT = path.resolve(__dirname, "..");
 const PAGES = [
   "index.html",          // 3D model (falls back to the 2D diagram if the browser has no WebGL)
   "index.html?view=2d",  // the 2D diagram fallback
+  "worksheet.html",      // printable worksheet
 ];
 const WIDTHS = [1280, 390];
 

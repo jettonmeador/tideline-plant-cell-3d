@@ -34,6 +34,7 @@ async function settle(page, ms = 1800) { await page.waitForTimeout(ms); }
     page.on("pageerror", (e) => errors.push(e.message));
     page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
     await page.goto(URL, { waitUntil: "networkidle" });
+    await page.waitForSelector(".stage:not(.is-loading) canvas");
     await page.evaluate(() => document.fonts.ready);
     await settle(page, 2500);
     const shot = async (state, full = false) => page.screenshot({ path: path.join(OUT, `${name}-${state}.png`), fullPage: full });
@@ -41,46 +42,67 @@ async function settle(page, ms = 1800) { await page.waitForTimeout(ms); }
     await shot("1-overview");
     if (name === "phone") await shot("1-overview-full", true);
 
+    // A picked part: framed at about 40% of the view, other parts faded.
+    // On the phone the card is a bottom sheet over the page.
     await page.click('.part-btn[data-part="nucleus"]');
     await settle(page);
-    await page.evaluate(() => window.scrollTo(0, 0));
+    if (name !== "phone") await page.evaluate(() => window.scrollTo(0, 0));
     await shot("2-nucleus");
-    if (name === "phone") { await page.evaluate(() => document.querySelector("#stage").scrollIntoView()); await shot("2-nucleus-scrolled"); }
+    if (name === "phone") { await page.click('[data-act="sheet-toggle"]'); await settle(page, 400); await shot("2-nucleus-sheet-more"); await page.click('[data-act="sheet-close"]'); }
+    else await page.click('[data-act="clear"]');
 
-    await page.click('[data-act="clear"]');
+    // Animal cell: faded plant parts, rounder shape, and the reason in the panel.
     await page.check("#toggle-compare");
-    await settle(page);
+    await settle(page, 2200);
     await page.evaluate(() => window.scrollTo(0, 0));
     await shot("3-compare");
+    if (name === "phone") { await page.evaluate(() => document.querySelector("#panel").scrollIntoView()); await shot("3-compare-panel"); }
     await page.uncheck("#toggle-compare");
+    await settle(page, 1600);
 
     await page.click('[data-mode="tour"]');
-    await page.click('[data-act="tour-next"]');
-    await page.click('[data-act="tour-next"]');
-    await page.click('[data-act="tour-next"]');
-    await page.click('[data-act="tour-next"]');
+    for (let i = 0; i < 4; i++) await page.click('[data-act="tour-next"]');
     await settle(page);
-    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.evaluate(() => document.querySelector(name === "phone" ? "#stage" : "body").scrollIntoView());
     await shot("4-tour");
 
+    if (await page.locator('[data-act="sheet-toggle"][aria-expanded="false"]').count()) await page.click('[data-act="sheet-toggle"]'); // phone: the tour choice is under Show more
+      await page.click('[data-act="tour-kind"][data-kind="protein"]');
+    for (let i = 0; i < 3; i++) { await page.click('[data-act="tour-next"]'); await settle(page, 2600); }
+    await page.evaluate(() => document.querySelector(name === "phone" ? "#stage" : "body").scrollIntoView());
+    await shot("5-protein");
+
+    await page.click('[data-act="sheet-close"]').catch(() => {});
     await page.click('[data-mode="challenge"]');
+    await settle(page);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await shot("6-challenge", name === "phone");
+    // No scrolling between choosing and checking: the screenshot shows what the learner sees.
+    if (name === "phone") await page.evaluate(() => document.querySelector(".quiz__top").scrollIntoView());
     await page.check('input[name="answer"][value="mitochondria"]');
     await page.click('.quiz button[type="submit"]');
     await settle(page, 800);
-    if (name === "phone") await page.evaluate(() => document.querySelector("#panel").scrollIntoView());
-    else await page.evaluate(() => window.scrollTo(0, 0));
-    await shot("5-challenge-not-quite");
+    await shot("7-challenge-not-quite");
     await page.check('input[name="answer"][value="chloroplast"]');
     await page.click('.quiz button[type="submit"]');
     await settle(page);
-    if (name === "phone") await page.evaluate(() => document.querySelector("#panel").scrollIntoView());
-    await shot("6-challenge-correct");
+    await shot("8-challenge-correct");
 
     await page.click('[data-mode="explore"]');
     await page.check("#toggle-flat");
     await settle(page, 600);
-    await page.evaluate(() => window.scrollTo(0, 0));
-    await shot("7-flat-diagram");
+    await page.evaluate(() => document.querySelector("#stage").scrollIntoView());
+    await shot("9-flat-diagram");
+
+    const ws = await ctx.newPage();
+    await ws.goto("file://" + path.join(ROOT, "worksheet.html"), { waitUntil: "networkidle" });
+    await ws.evaluate(() => document.fonts.ready);
+    await ws.screenshot({ path: path.join(OUT, `${name}-10-worksheet.png`), fullPage: true });
+    if (name === "desktop") {
+      await ws.emulateMedia({ media: "print" });
+      await ws.pdf({ path: path.join(OUT, "worksheet-print.pdf"), format: "Letter", printBackground: true });
+    }
+    await ws.close();
 
     const webgl = await page.evaluate(() => !!document.querySelector(".stage__canvas"));
     console.log(`${name}: webgl=${webgl} errors=${errors.length ? errors.join(" | ") : "none"}`);

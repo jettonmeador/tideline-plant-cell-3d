@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Worksheet: Inside a plant cell · Tideline Learning Studio</title>
+  <meta name="description" content="A printable worksheet for the Inside a plant cell model: label the parts, match the jobs, sort plant and animal parts, with an answer key.">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="favicon.ico" sizes="any">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="components.css">
+  <link rel="stylesheet" href="css/app.css">
+  <link rel="stylesheet" href="css/worksheet.css">
+</head>
+<body class="tl-base ws-body">
+  <a class="tl-skip" href="#main">Skip to the worksheet</a>
+  <header class="tl-nav ws-screen">
+    <div class="tl-nav__inner app-nav">
+      <a class="tl-nav__brand" href="./"><img src="assets/logo/tideline-wordmark.svg" alt="Tideline Learning Studio" width="168" height="36"></a>
+      <p class="app-nav__course">Grade 7 life science</p>
+    </div>
+  </header>
+  <main id="main" class="ws">
+    <div class="ws-actions ws-screen">
+      <button type="button" class="tl-btn tl-btn--primary" id="ws-print">Print the worksheet</button>
+      <a class="tl-btn tl-btn--secondary" href="./">Back to the model</a>
+    </div>
+
+    <header class="ws-head">
+      <p class="tl-overline">Worksheet</p>
+      <h1 class="tl-h2 ws-title">Inside a <em>plant</em> cell</h1>
+      <div class="ws-fields">
+        <p>Name <span class="ws-line"></span></p>
+        <p>Class <span class="ws-line ws-line--short"></span></p>
+        <p>Date <span class="ws-line ws-line--short"></span></p>
+      </div>
+    </header>
+
+    <section class="ws-part" aria-labelledby="ws-a">
+      <h2 id="ws-a" class="ws-h">A. Label the cell</h2>
+      <p>Write the name of each numbered part. Use the word bank.</p>
+      <div class="ws-a">
+        <div id="ws-diagram" class="ws-diagram"></div>
+        <div class="ws-a__side">
+          <h3 class="ws-sub">Word bank</h3>
+          <ul id="ws-bank" class="ws-bank"></ul>
+        </div>
+      </div>
+      <table class="ws-table ws-table--label">
+        <caption class="tl-visually-hidden">Label the numbered parts</caption>
+        <thead><tr><th scope="col">Number</th><th scope="col">Part name</th><th scope="col">Number</th><th scope="col">Part name</th></tr></thead>
+        <tbody id="ws-label"></tbody>
+      </table>
+    </section>
+
+    <section class="ws-part" aria-labelledby="ws-b">
+      <h2 id="ws-b" class="ws-h">B. Match the job</h2>
+      <p>Write the part that does each job.</p>
+      <table class="ws-table ws-table--jobs">
+        <caption class="tl-visually-hidden">Match each job to a part</caption>
+        <thead><tr><th scope="col"><span class="tl-visually-hidden">Letter</span></th><th scope="col">Job</th><th scope="col">Part</th></tr></thead>
+        <tbody id="ws-jobs"></tbody>
+      </table>
+    </section>
+
+    <section class="ws-part" aria-labelledby="ws-c">
+      <h2 id="ws-c" class="ws-h">C. Plant, animal, or both?</h2>
+      <p>Check each kind of cell that has the part.</p>
+      <table class="ws-table ws-table--sort">
+        <caption class="tl-visually-hidden">Check which cells have each part</caption>
+        <thead><tr><th scope="col">Part</th><th scope="col">Plant cell</th><th scope="col">Animal cell</th></tr></thead>
+        <tbody id="ws-sort"></tbody>
+      </table>
+    </section>
+
+    <section class="ws-part" aria-labelledby="ws-d">
+      <h2 id="ws-d" class="ws-h">D. Think about it</h2>
+      <ol class="ws-questions">
+        <li>
+          <p>A plant cell keeps a boxy shape. An animal cell does not. Which part explains the difference, and why?</p>
+          <span class="ws-line ws-line--full"></span><span class="ws-line ws-line--full"></span><span class="ws-line ws-line--full"></span>
+        </li>
+        <li>
+          <p>Put these stops in order, from where a protein's instructions start to where the protein leaves the cell: <strong id="ws-protein-bank"></strong>.</p>
+          <span class="ws-line ws-line--full"></span><span class="ws-line ws-line--full"></span>
+        </li>
+        <li>
+          <p>Plant cells have chloroplasts <em>and</em> mitochondria. Why does a plant cell need both?</p>
+          <span class="ws-line ws-line--full"></span><span class="ws-line ws-line--full"></span><span class="ws-line ws-line--full"></span>
+        </li>
+      </ol>
+    </section>
+
+    <section class="ws-part ws-key" aria-labelledby="ws-key">
+      <h2 id="ws-key" class="ws-h">Answer key</h2>
+      <div class="ws-key__grid">
+        <div><h3 class="ws-sub">A. Label the cell</h3><ol id="key-label"></ol></div>
+        <div><h3 class="ws-sub">B. Match the job</h3><ul id="key-jobs" class="ws-plain"></ul></div>
+        <div><h3 class="ws-sub">C. Plant, animal, or both?</h3><ul id="key-sort" class="ws-plain"></ul></div>
+        <div>
+          <h3 class="ws-sub">D. Think about it</h3>
+          <ol>
+            <li>The cell wall. It is stiff, so it holds a plant cell in its shape. Animal cells have no cell wall.</li>
+            <li id="key-protein"></li>
+            <li>Chloroplasts use sunlight to make sugar. Mitochondria release the energy stored in that sugar so the cell can use it.</li>
+          </ol>
+        </div>
+      </div>
+      <p class="ws-source">Checked against OpenStax Biology 2e, sections 4.3 and 4.4, and Concepts of Biology, section 3.3.</p>
+    </section>
+  </main>
+  <script src="dist/worksheet.js"></script>
+</body>
+</html>

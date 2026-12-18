@@ -25,14 +25,15 @@ export const CHLOROPLASTS = [
   { x: 2.1, y: 2.12, z: -0.1, rot: 0.08 },
   { x: 3.6, y: 1.45, z: -0.6, rot: 1.2 },
   { x: 3.75, y: -0.25, z: -0.12, rot: 1.62 },
-  { x: 3.55, y: -1.8, z: -1.3, rot: 2.1 },
+  { x: 3.75, y: -1.95, z: -1.3, rot: 2.1 },
   { x: 1.3, y: -2.3, z: -0.2, rot: -0.1 },
-  { x: -0.6, y: -2.3, z: -1.2, rot: 0.15 },
+  { x: -1.2, y: -2.3, z: -1.2, rot: 0.15 },
   { x: -3.7, y: -1.75, z: -0.18, rot: 1.9 },
   { x: -3.75, y: 2.05, z: -1.4, rot: -0.6 },
-  { x: -1.4, y: 0.9, z: -2.45, rot: 0.4 },   // against the back of the cell
-  { x: 2.6, y: 1.2, z: -2.45, rot: -0.3 },
-  { x: 1.0, y: -1.4, z: -2.45, rot: 0.2 },
+  // against the back of the cell, placed so none of them shows through the vacuole
+  { x: -0.5, y: 2.0, z: -2.4, rot: 0.4 },
+  { x: 3.0, y: 2.05, z: -2.4, rot: -0.3 },
+  { x: -3.3, y: -0.95, z: -2.4, rot: 0.2 },
 ];
 export const CHLOROPLAST_SIZE = { rx: 0.5, ry: 0.26, rz: 0.32 };
 
@@ -40,7 +41,7 @@ export const MITOCHONDRIA = [
   { x: -0.45, y: 1.85, z: -0.1, rot: 0.25 },
   { x: 3.7, y: 0.6, z: -0.4, rot: 1.5 },
   { x: -1.85, y: -2.25, z: -0.15, rot: -0.15 },
-  { x: 2.85, y: -2.2, z: -0.7, rot: 0.3 },
+  { x: 2.85, y: -2.3, z: -0.7, rot: 0.3 },
   { x: -3.75, y: 0.0, z: -1.1, rot: 1.5 },
 ];
 export const MITO_SIZE = { r: 0.2, length: 0.5 };
@@ -86,3 +87,46 @@ export const ANCHORS = {
 
 // A cluster of free ribosomes (a polysome) next to the ribosomes pin.
 export const RIBOSOME_CLUSTER = { x: 1.0, y: 1.62, spread: 0.32, count: 9 };
+
+// ---------- Keeping parts out of the vacuole ----------------------------------
+// The vacuole is see-through, so anything behind it looks as if it is inside
+// it. True when (x, y) falls on the vacuole as seen from the front, with a
+// margin; used to keep chloroplasts, mitochondria and ribosomes clear of it.
+export function overVacuole(x, y, pad = 0.25) {
+  const V = VACUOLE;
+  return ((x - V.x) / (V.rx + pad)) ** 2 + ((y - V.y) / (V.ry + pad)) ** 2 < 1;
+}
+export function insideVacuole3D(x, y, z, pad = 0.1) {
+  const V = VACUOLE;
+  return ((x - V.x) / (V.rx + pad)) ** 2 + ((y - V.y) / (V.ry + pad)) ** 2 + ((z - V.z) / (V.rz + pad)) ** 2 < 1;
+}
+
+// ---------- Animal cell shape ---------------------------------------------------
+// "Compare with an animal cell" eases the boxy outline into a rounder one. Each
+// point is pulled toward the center by how much a rounder superellipse sits
+// inside the rounded box in that direction: no change at the middle of each
+// side, most at the corners. m = 0 is the plant box, m = 1 the rounder cell.
+const ROUND_A = W / 2, ROUND_B = H / 2;
+const rAt = (c, s, n) => 1 / Math.pow(Math.abs(c / ROUND_A) ** n + Math.abs(s / ROUND_B) ** n, 1 / n);
+export function roundFactor(x, y) {
+  const len = Math.hypot(x, y);
+  if (len < 1e-6) return 1;
+  const c = x / len, s = y / len;
+  return rAt(c, s, 2.3) / rAt(c, s, 9);
+}
+export function morphXY(x, y, m) {
+  if (!m) return [x, y];
+  const k = 1 + (roundFactor(x, y) - 1) * m;
+  return [x * k, y * k];
+}
+
+// ---------- Follow a protein -----------------------------------------------------
+// The route the marker travels, one leg per tour stop (cell units, on the cut face).
+export const PROTEIN_LEGS = [
+  [[-2.45, 0.72]],                                                   // 1. instructions in the nucleus
+  [[-2.45, 0.72], [-2.0, 0.66], [-1.66, 0.6]],                       // 2. out through a nuclear pore
+  [[-1.66, 0.6], [-1.5, 0.38], [-1.49, 0.16]],                       // 3. to a ribosome on the rough ER
+  [[-1.49, 0.16], [-1.69, -0.26], [-2.24, -0.54]],                   // 4. inside the ER
+  [[-2.24, -0.54], [-2.6, -0.88], [-2.55, -1.05], [-2.55, -1.38]],   // 5. vesicle to the Golgi
+  [[-2.55, -1.38], [-2.5, -1.85], [-2.3, -2.35], [-2.2, -2.62]],     // 6. vesicle to the membrane
+];

@@ -7,7 +7,7 @@
 const fs = require("fs");
 const path = require("path");
 const ROOT = path.resolve(__dirname, "..");
-const FILES = ["css/app.css", ...fs.readdirSync(path.join(ROOT, "src")).map((f) => "src/" + f)];
+const FILES = ["css/app.css", "css/worksheet.css", ...fs.readdirSync(path.join(ROOT, "src")).map((f) => "src/" + f)];
 const RULES = [
   [/#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b(?![\w-])/g, "raw hex color"],
   [/\b\d+(\.\d+)?px\b/g, "px value (use a token)"],

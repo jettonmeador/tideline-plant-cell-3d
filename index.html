@@ -51,10 +51,11 @@
         </div>
         <fieldset class="toggles">
           <legend class="tl-visually-hidden">View options</legend>
-          <label class="tl-check toggles__item"><input type="checkbox" id="toggle-compare"> Compare with an animal cell</label>
+          <label class="tl-check toggles__item"><input type="checkbox" id="toggle-compare" aria-describedby="compare-lock"> Compare with an animal cell</label>
           <label class="tl-check toggles__item"><input type="checkbox" id="toggle-lowpower" aria-describedby="lowpower-hint"> Low power mode</label>
           <label class="tl-check toggles__item"><input type="checkbox" id="toggle-flat"> Flat diagram</label>
           <p id="lowpower-hint" class="tl-visually-hidden">Stops the gentle motion and draws the model at a lower resolution, for slower computers.</p>
+          <p id="compare-lock" class="toggles__note" hidden>Compare is paused during the challenge.</p>
         </fieldset>
       </div>
     </div>
@@ -78,7 +79,7 @@
         </div>
         <p id="compare-note" class="compare-note" hidden>
           <svg aria-hidden="true"><use href="#i-info"/></svg>
-          <span>Animal cells don't have a cell wall, chloroplasts, or a large central vacuole, so those parts are faded out. Everything still showing, animal cells have too.</span>
+          <span>Animal cells don't have a cell wall, chloroplasts, or a large central vacuole, so those parts are faded out. Everything still showing, animal cells have too. With no stiff wall, the cell eases into a rounder shape.</span>
         </p>
       </div>
 
@@ -90,6 +91,7 @@
       <div class="sources__body">
         <p>The science on this page was checked against these open textbooks:</p>
         <ul id="sources-list"></ul>
+        <p><a href="worksheet.html">Print the worksheet</a>: label the parts, match each job, sort plant and animal parts, with an answer key on the last page.</p>
         <p>This is a model, not a photo. Real plant cells vary in shape, and their parts are not to scale: a real cell has many more ribosomes, mitochondria, and chloroplasts than shown here. The cell is cut open at the front so you can see inside.</p>
       </div>
     </details>

@@ -5,6 +5,7 @@
 export const PARTS = [
   {
     id: "wall",
+    looks: "the thick tan layer around the very outside",
     name: "Cell wall",
     animal: false,
     short: "it is the stiff outer layer that supports the cell",
@@ -15,6 +16,7 @@ export const PARTS = [
   },
   {
     id: "membrane",
+    looks: "a thin see-through teal layer just inside the outer layer",
     name: "Cell membrane",
     animal: true,
     short: "it controls what goes in and out of the cell",
@@ -25,6 +27,7 @@ export const PARTS = [
   },
   {
     id: "nucleus",
+    looks: "a large round part with a darker spot inside",
     name: "Nucleus",
     animal: true,
     short: "it holds the cell's DNA",
@@ -35,6 +38,7 @@ export const PARTS = [
   },
   {
     id: "cytoplasm",
+    looks: "the pale green filling that all the other parts sit in",
     name: "Cytoplasm",
     animal: true,
     short: "it is the jelly-like fluid that fills the cell",
@@ -45,6 +49,7 @@ export const PARTS = [
   },
   {
     id: "chloroplast",
+    looks: "green ovals with stacks of dark discs inside",
     name: "Chloroplasts",
     animal: false,
     short: "they use sunlight to make sugar",
@@ -55,6 +60,7 @@ export const PARTS = [
   },
   {
     id: "mitochondria",
+    looks: "small orange bean shapes with a folded inside",
     name: "Mitochondria",
     animal: true,
     short: "they release energy from sugar",
@@ -65,6 +71,7 @@ export const PARTS = [
   },
   {
     id: "vacuole",
+    looks: "a huge pale blue sac that takes up the middle",
     name: "Large central vacuole",
     animal: false,
     short: "it stores water and keeps the cell firm",
@@ -75,6 +82,7 @@ export const PARTS = [
   },
   {
     id: "ribosomes",
+    looks: "tiny dark dots, some loose and some on folded sheets",
     name: "Ribosomes",
     animal: true,
     short: "they build proteins",
@@ -85,6 +93,7 @@ export const PARTS = [
   },
   {
     id: "er",
+    looks: "pink folded sheets and tubes wrapped around the big round part",
     name: "Endoplasmic reticulum (ER)",
     animal: true,
     short: "it makes and moves proteins and fats",
@@ -95,6 +104,7 @@ export const PARTS = [
   },
   {
     id: "golgi",
+    looks: "a gold stack of curved, flat sacs with small bubbles",
     name: "Golgi apparatus",
     animal: true,
     short: "it packages proteins and ships them out",
@@ -122,24 +132,48 @@ export const TOUR = [
   { id: "vacuole", lead: "Last stop: the biggest part of the cell." },
 ];
 
+// "Follow a protein" tour. Each stop matches one leg of PROTEIN_LEGS in
+// layout.js. Checked against Biology 2e 4.3 (mRNA to ribosomes, nuclear
+// pores) and 4.4 (rough ER, vesicles to the Golgi's cis face, secretory
+// vesicles from the trans face fuse with the membrane and release their
+// contents outside the cell).
+export const PROTEIN_TOUR = [
+  { id: "nucleus", carrier: "Instructions", title: "The instructions",
+    text: "A protein starts as instructions. The DNA in the nucleus is copied into a message called mRNA." },
+  { id: "nucleus", carrier: "Instructions", title: "Out through a pore",
+    text: "The mRNA leaves the nucleus through a tiny opening in its outer layer, called a nuclear pore." },
+  { id: "ribosomes", carrier: "Protein", title: "Built at a ribosome",
+    text: "A ribosome reads the mRNA and joins building blocks called amino acids into a protein. This ribosome sits on the rough ER." },
+  { id: "er", carrier: "Protein", title: "Inside the ER",
+    text: "The new protein goes into the rough ER, where it is folded and changed. Then it is wrapped in a small bubble called a vesicle." },
+  { id: "golgi", carrier: "Protein", title: "Packed at the Golgi",
+    text: "The vesicle joins the side of the Golgi nearest the ER. The Golgi sorts, changes, and tags the protein, then packs it in a new vesicle." },
+  { id: "membrane", carrier: "Protein", title: "Shipped out",
+    text: "The new vesicle joins the cell membrane and lets the protein out of the cell. Some proteins stay in the membrane or go to other parts instead." },
+];
+
+// Shown in the panel while "Compare with an animal cell" is on.
+export const ANIMAL_SHAPE_NOTE =
+  "Animal cells have no stiff wall holding them in a box shape, so this model shows the animal cell rounder. Real animal cells come in many shapes.";
+
 // Find-it challenge.
 export const QUESTIONS = [
-  { answer: "chloroplast", prompt: "Find the part that uses sunlight to make food for the plant.",
+  { answer: "chloroplast", task: "uses sunlight to make food", prompt: "Find the part that uses sunlight to make food for the plant.",
     why: "Chloroplasts capture light energy and use it to make sugar.",
     hint: "Look for the green, oval parts near the edges of the cell." },
-  { answer: "nucleus", prompt: "Find the part that holds the cell's DNA.",
+  { answer: "nucleus", task: "holds the cell's DNA", prompt: "Find the part that holds the cell's DNA.",
     why: "The nucleus keeps the DNA, the cell's instructions.",
     hint: "Look for a large round part with a darker spot inside." },
-  { answer: "mitochondria", prompt: "Find the part that releases energy from sugar so the cell can use it.",
+  { answer: "mitochondria", task: "releases energy from sugar", prompt: "Find the part that releases energy from sugar so the cell can use it.",
     why: "Mitochondria break down sugar to release energy. Plant cells need them too.",
     hint: "Look for the small orange, bean-shaped parts." },
-  { answer: "wall", prompt: "Find the stiff outer layer that gives a plant cell its boxy shape.",
+  { answer: "wall", task: "gives a plant cell its boxy shape", prompt: "Find the stiff outer layer that gives a plant cell its boxy shape.",
     why: "The cell wall is stiff, so it holds the cell's shape.",
     hint: "Look at the thick tan layer around the very outside." },
-  { answer: "vacuole", prompt: "Find the part that stores water and keeps the plant from wilting.",
+  { answer: "vacuole", task: "stores water and keeps the plant from wilting", prompt: "Find the part that stores water and keeps the plant from wilting.",
     why: "The large central vacuole holds water and presses out to keep the cell firm.",
     hint: "Look for the biggest part in the middle of the cell." },
-  { answer: "golgi", prompt: "Find the part that packages proteins and ships them out.",
+  { answer: "golgi", task: "packages proteins and ships them out", prompt: "Find the part that packages proteins and ships them out.",
     why: "The Golgi apparatus sorts and packages proteins, then sends them on.",
     hint: "Look for a stack of curved, flat sacs." },
 ];
